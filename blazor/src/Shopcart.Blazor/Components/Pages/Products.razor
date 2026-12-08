@@ -1,0 +1,245 @@
+@page "/products"
+@attribute [Authorize(Roles = "Admin")]
+@inherits LivePage
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Products · Shopcart</PageTitle>
+
+<section>
+    <div class="crumbs">Admin / <span>Products</span></div>
+    <div class="page-head">
+        <div>
+            <h1>Products</h1>
+            <p class="page-sub">Stock shown is what is still available; pending orders have already reserved theirs.</p>
+        </div>
+        <button class="btn btn-primary btn-sm" @onclick="() => { editing = null; formOpen = true; }"><Icon Name="plus" /> New product</button>
+    </div>
+    <div class="filter-tabs" role="tablist" aria-label="Filter by status">
+        @foreach ((string label, string? value) in StatusFilters)
+        {
+            <button role="tab" aria-selected="@(status == value ? "true" : "false")" class="@(status == value ? "is-active" : "")"
+                    @onclick='() => Navigation.SetQuery("status", value)'>
+                @label
+            </button>
+        }
+    </div>
+    <div class="toolbar">
+        <label class="search-control">
+            <Icon Name="search" />
+            <input class="text-input" @bind="searchText" @bind:event="oninput" @bind:after="SearchChangedAsync"
+                   placeholder="Search name, SKU or description..." aria-label="Search products" />
+        </label>
+        <select class="text-input compact-select" value="@(stock ?? "")" aria-label="Filter by stock"
+                @onchange='args => Navigation.SetQuery("stock", (string?)args.Value)'>
+            @foreach ((string label, string value) in StockFilters)
+            {
+                <option value="@value">@label</option>
+            }
+        </select>
+        <select class="text-input compact-select" value="@pageSize" aria-label="Page size"
+                @onchange='args => Navigation.SetQuery("pageSize", int.Parse((string)args.Value!))'>
+            <option value="10">10 / page</option>
+            <option value="20">20 / page</option>
+            <option value="50">50 / page</option>
+        </select>
+        <button class="btn btn-secondary btn-sm" disabled="@loading" @onclick="ReloadAsync">
+            <Icon Name="refresh-cw" Size="15" Class="@(loading ? "spin" : null)" /> Refresh
+        </button>
+    </div>
+    @if (removeError is not null)
+    {
+        <div class="card on-canvas form-alert" role="alert">@removeError</div>
+    }
+    @if (loadError is not null)
+    {
+        <div class="card on-canvas table-state">
+            <strong>Products could not be loaded.</strong>
+            <p class="card-note">@loadError</p>
+            <button class="btn btn-secondary btn-sm" @onclick="ReloadAsync">Try again</button>
+        </div>
+    }
+    else if (result is null)
+    {
+        <div class="card on-canvas table-state">Loading products…</div>
+    }
+    else if (total == 0)
+    {
+        <div class="card on-canvas table-state">
+            <strong>No products found.</strong>
+            @if (search != "" || status is not null || stock is not null)
+            {
+                <button class="btn btn-secondary btn-sm" @onclick="ClearFilters">Clear search and filters</button>
+            }
+            else
+            {
+                <p class="card-note">Create the first product to start selling.</p>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th><button class="th-sort" @onclick='() => SortBy("name")'>Product@(Mark("name"))</button></th>
+                        <th><button class="th-sort" @onclick='() => SortBy("sku")'>SKU@(Mark("sku"))</button></th>
+                        <th><button class="th-sort" @onclick='() => SortBy("price")'>Price@(Mark("price"))</button></th>
+                        <th><button class="th-sort" @onclick='() => SortBy("stock")'>Available@(Mark("stock"))</button></th>
+                        <th>Reserved</th>
+                        <th>Sold</th>
+                        <th>Status</th>
+                        <th aria-label="Actions"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (ProductDto product in result.Items)
+                    {
+                        <tr @key="product.Id">
+                            <td>
+                                <span class="cell-strong">@product.Name</span>
+                                <span class="cell-sub">@product.Description</span>
+                            </td>
+                            <td><code>@product.Sku</code></td>
+                            <td>@Money.Format(product.Price)</td>
+                            <td>
+                                <span class="@(product.StockQuantity == 0 ? "text-danger" : product.StockQuantity <= 5 ? "text-warn" : null)">
+                                    @(product.StockQuantity == 0 ? "Sold out" : product.StockQuantity)
+                                </span>
+                            </td>
+                            <td>@product.ReservedUnits</td>
+                            <td>@product.UnitsSold</td>
+                            <td><span class="badge @(product.IsActive ? "mint" : "")">@(product.IsActive ? "Active" : "Inactive")</span></td>
+                            <td class="row-actions">
+                                <button class="btn btn-secondary btn-sm" @onclick="() => { editing = product; formOpen = true; }">Edit</button>
+                                <button class="btn btn-secondary btn-sm" disabled="@removing" @onclick="() => RemoveAsync(product)">Delete</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="page" PageSize="pageSize" Total="total" ItemLabel="product" OnPageChange='target => Navigation.SetQuery("page", target)' />
+    }
+    @if (formOpen)
+    {
+        <ProductFormModal Product="editing" OnClose="() => formOpen = false" OnSaved="ReloadAsync" />
+    }
+</section>
+
+@code {
+    private static readonly (string Label, string? Value)[] StatusFilters = [("All", null), ("Active", "Active"), ("Inactive", "Inactive")];
+    private static readonly (string Label, string Value)[] StockFilters =
+        [("Any stock", ""), ("In stock", "InStock"), ("Low stock (1-5)", "Low"), ("Sold out", "SoldOut")];
+
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    [SupplyParameterFromQuery] public int? PageSize { get; set; }
+    [SupplyParameterFromQuery] public string? Sort { get; set; }
+    [SupplyParameterFromQuery] public string? Order { get; set; }
+    [SupplyParameterFromQuery] public string? Search { get; set; }
+    [SupplyParameterFromQuery] public string? Status { get; set; }
+    [SupplyParameterFromQuery] public string? Stock { get; set; }
+
+    private int page;
+    private int pageSize;
+    private string sort = "";
+    private string order = "";
+    private string search = "";
+    private string? status;
+    private string? stock;
+    private string searchText = "";
+    private string? appliedSearch;
+    private PagedResult<ProductDto>? result;
+    private int total;
+    private bool loading;
+    private string? loadError;
+    private string? removeError;
+    private bool removing;
+    private bool formOpen;
+    private ProductDto? editing;
+    private CancellationTokenSource? debounce;
+
+    protected override Task OnParametersSetAsync()
+    {
+        page = Math.Max(1, Page ?? 1);
+        pageSize = Math.Max(1, PageSize ?? 20);
+        sort = Sort ?? "name";
+        order = Order == "desc" ? "desc" : "asc";
+        search = Search ?? "";
+        status = Status is "Active" or "Inactive" ? Status : null;
+        stock = Stock is "InStock" or "Low" or "SoldOut" ? Stock : null;
+        if (appliedSearch != search) searchText = appliedSearch = search;
+        return ReloadAsync();
+    }
+
+    protected override async Task ReloadAsync()
+    {
+        loading = true;
+        try
+        {
+            result = await Api.GetAsync<PagedResult<ProductDto>>("/api/v1/products?" + ApiClient.Query(
+                ("page", page), ("pageSize", pageSize), ("sort", sort), ("direction", order), ("search", search.Trim()),
+                ("includeInactive", true), ("status", status), ("stock", stock)));
+            total = result.TotalCount ?? 0;
+            loadError = null;
+        }
+        catch (ApiException exception)
+        {
+            loadError = exception.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SearchChangedAsync()
+    {
+        debounce?.Cancel();
+        debounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, debounce.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        if (searchText != search) Navigation.SetQuery("search", searchText, replace: true);
+    }
+
+    private void SortBy(string column) =>
+        Navigation.SetSort(column, sort == column && order == "asc" ? "desc" : "asc", resetPage: false);
+
+    private string Mark(string column) => QueryNavigation.SortMark(column, sort, order);
+
+    private void ClearFilters()
+    {
+        searchText = appliedSearch = "";
+        Navigation.ClearQuery();
+    }
+
+    private async Task RemoveAsync(ProductDto product)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete {product.Name}? Past orders keep their lines.")) return;
+        removing = true;
+        removeError = null;
+        try
+        {
+            await Api.SendAsync(HttpMethod.Delete, $"/api/v1/products/{product.Id}", ifMatch: product.ETag);
+        }
+        catch (ApiException exception)
+        {
+            removeError = exception.Message;
+        }
+        finally
+        {
+            removing = false;
+        }
+
+        await ReloadAsync();
+    }
+}

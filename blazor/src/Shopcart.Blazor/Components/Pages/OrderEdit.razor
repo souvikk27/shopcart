@@ -1,0 +1,233 @@
+@page "/orders/{Id:guid}/edit"
+@attribute [Authorize(Roles = "Customer")]
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Edit order · Shopcart</PageTitle>
+
+@if (loadError is not null)
+{
+    <div class="card on-canvas table-state">
+        <strong>Order could not be loaded.</strong>
+        <p class="card-note">@loadError</p>
+        <a href="orders">Back to orders</a>
+    </div>
+}
+else if (order is null || catalogue is null)
+{
+    <div class="card on-canvas table-state">Loading order…</div>
+}
+else if (order.CustomerId != userId || order.Status != OrderStatus.Pending)
+{
+    <div class="card on-canvas table-state">
+        <strong>This order can no longer be edited.</strong>
+        <p class="card-note">Only the customer's own pending orders can be changed.</p>
+        <a href="orders/@Id">Back to the order</a>
+    </div>
+}
+else
+{
+    <section>
+        <div class="crumbs">
+            <a href="orders">My orders</a> / <a href="orders/@Id">@order.Number</a> / <span>Edit</span>
+        </div>
+        <div class="page-head">
+            <div>
+                <h1>Edit @order.Number</h1>
+                <p class="page-sub">Stock is re-checked when you save. Prices of existing lines stay as when you ordered.</p>
+            </div>
+        </div>
+        @if (saveError is not null)
+        {
+            <div class="card on-canvas form-alert" role="alert">
+                @if (saveError.ErrorCode == "concurrency_conflict")
+                {
+                    <strong>This order was changed elsewhere (or decided by an admin).</strong>
+                    <p>Your edits were not saved.</p>
+                    <button class="btn btn-secondary btn-sm" @onclick="LoadLatestAsync">Load latest</button>
+                }
+                else
+                {
+                    @saveError.Message
+                }
+            </div>
+        }
+        <form class="card on-canvas order-form" @onsubmit="SaveAsync">
+            <div class="form-items">
+                <div class="form-items-head">
+                    <strong>Items</strong>
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => lines.Add(new EditLine())">Add item</button>
+                </div>
+                @for (int index = 0; index < lines.Count; index++)
+                {
+                    EditLine line = lines[index];
+                    Guid? productId = Guid.TryParse(line.ProductId, out Guid parsed) ? parsed : null;
+                    int available = productId is Guid chosen ? AvailableFor(chosen) : 0;
+                    int number = index + 1;
+                    <div class="line-grid" @key="line">
+                        <select class="text-input" aria-label="Product for line @number" @bind="line.ProductId">
+                            <option value="">Choose a product…</option>
+                            @foreach ((Guid id, string label) in Options())
+                            {
+                                <option value="@id">@label</option>
+                            }
+                        </select>
+                        <input class="text-input" type="number" min="1" max="@(available > 0 ? available : null)"
+                               aria-label="Quantity for line @number" @bind="line.Quantity" @bind:event="oninput" />
+                        <span class="cell-sub">@(productId is Guid shown ? $"{available} available · {Money.Format(PriceFor(shown))}" : "")</span>
+                        <button type="button" class="btn btn-secondary btn-sm" disabled="@(lines.Count == 1)" @onclick="() => lines.Remove(line)">
+                            Remove
+                        </button>
+                        @if (submitted && LineError(line) is string lineError)
+                        {
+                            <small class="field-error line-error">@lineError</small>
+                        }
+                    </div>
+                }
+                @if (submitted && ItemsError() is string itemsError)
+                {
+                    <small class="field-error">@itemsError</small>
+                }
+            </div>
+            <label class="form-field">
+                Notes
+                <textarea class="text-input" rows="2" maxlength="500" @bind="notes" @bind:event="oninput"></textarea>
+            </label>
+            <div class="cart-total">
+                <span>New total</span>
+                <strong>@Money.Format(Total())</strong>
+            </div>
+            <div class="form-actions">
+                <a class="btn btn-secondary" href="orders/@Id">Cancel</a>
+                <button class="btn btn-primary" type="submit" disabled="@saving">@(saving ? "Saving…" : "Save changes")</button>
+            </div>
+        </form>
+    </section>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private OrderDto? order;
+    private List<ProductDto>? catalogue;
+    private string? loadError;
+    private ApiException? saveError;
+    private Guid userId;
+    private List<EditLine> lines = [];
+    private string notes = "";
+    private bool submitted;
+    private bool saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = Guid.TryParse((await AuthenticationState).User.FindFirst("sub")?.Value, out Guid id) ? id : Guid.Empty;
+        try
+        {
+            Task<OrderDto> orderTask = Api.GetAsync<OrderDto>($"/api/v1/orders/{Id}");
+            Task<PagedResult<ProductDto>> productsTask = Api.GetAsync<PagedResult<ProductDto>>("/api/v1/products?page=1&pageSize=100&sort=name&direction=asc");
+            order = await orderTask;
+            catalogue = (await productsTask).Items;
+            ResetForm();
+        }
+        catch (ApiException exception)
+        {
+            loadError = exception.Message;
+        }
+    }
+
+    private void ResetForm()
+    {
+        lines = order!.Items.Select(item => new EditLine { ProductId = item.ProductId.ToString(), Quantity = item.Quantity }).ToList();
+        notes = order.Notes ?? "";
+        submitted = false;
+    }
+
+    private async Task LoadLatestAsync()
+    {
+        saveError = null;
+        try
+        {
+            order = await Api.GetAsync<OrderDto>($"/api/v1/orders/{Id}");
+            ResetForm();
+        }
+        catch (ApiException exception)
+        {
+            saveError = exception;
+        }
+    }
+
+    // Units this order already holds come back to the customer if they keep the line, so they count as available.
+    private int AvailableFor(Guid productId) =>
+        (catalogue!.FirstOrDefault(product => product.Id == productId)?.StockQuantity ?? 0)
+        + (order!.Items.FirstOrDefault(item => item.ProductId == productId)?.Quantity ?? 0);
+
+    private decimal PriceFor(Guid productId) =>
+        order!.Items.FirstOrDefault(item => item.ProductId == productId)?.UnitPrice
+        ?? catalogue!.FirstOrDefault(product => product.Id == productId)?.Price
+        ?? 0;
+
+    private decimal Total() => lines.Sum(line => Guid.TryParse(line.ProductId, out Guid id) ? PriceFor(id) * (line.Quantity ?? 0) : 0);
+
+    // Lines for products that were since deactivated stay editable (quantity down or remove).
+    private IEnumerable<(Guid Id, string Label)> Options() =>
+        catalogue!.Select(product => (product.Id, $"{product.Name} ({product.Sku})"))
+            .Concat(order!.Items
+                .Where(item => catalogue!.All(product => product.Id != item.ProductId))
+                .Select(item => (item.ProductId, $"{item.Description} ({item.Sku}, no longer sold)")));
+
+    // Mirrors the API's UpdateOrderRequestValidator.
+    private static string? LineError(EditLine line) =>
+        string.IsNullOrEmpty(line.ProductId) ? "Choose a product"
+        : line.Quantity is null ? "Enter a quantity"
+        : line.Quantity is < 1 or > 1000 ? "Quantity must be between 1 and 1000"
+        : null;
+
+    private string? ItemsError() =>
+        lines.Count == 0 ? "An order needs at least one line"
+        : lines.Count > 100 ? "An order can have at most 100 lines"
+        : lines.Where(line => line.ProductId != "").GroupBy(line => line.ProductId).Any(group => group.Count() > 1) ? "Each product may appear only once"
+        : null;
+
+    private async Task SaveAsync()
+    {
+        submitted = true;
+        if (ItemsError() is not null || lines.Any(line => LineError(line) is not null)) return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            OrderRequest request = new(
+                lines.Select(line => new OrderLine(Guid.Parse(line.ProductId), line.Quantity!.Value)).ToList(),
+                string.IsNullOrWhiteSpace(notes) ? null : notes.Trim());
+            OrderDto saved = await Api.SendAsync<OrderDto>(HttpMethod.Put, $"/api/v1/orders/{Id}", request, order!.ETag);
+            Navigation.NavigateTo($"orders/{saved.Id}");
+        }
+        catch (ApiException exception)
+        {
+            saveError = exception;
+            // A stock failure means the catalogue moved on; refresh availability.
+            if (exception.IsConflict && exception.ErrorCode != "concurrency_conflict")
+            {
+                try
+                {
+                    catalogue = (await Api.GetAsync<PagedResult<ProductDto>>("/api/v1/products?page=1&pageSize=100&sort=name&direction=asc")).Items;
+                }
+                catch (ApiException)
+                {
+                    // Keep the old availability; the save error is already shown.
+                }
+            }
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private sealed class EditLine
+    {
+        public string ProductId { get; set; } = "";
+        public int? Quantity { get; set; } = 1;
+    }
+}

@@ -1,0 +1,69 @@
+@inject CartStore Carts
+@{
+    var user = Context.User;
+    bool admin = user.IsInRole("Admin");
+    string name = user.Identity?.Name is { Length: > 0 } n ? n : "User";
+    string initials = string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(part => part[0])).ToUpperInvariant();
+    initials = initials.Length == 0 ? "U" : initials[..Math.Min(2, initials.Length)];
+    int cartCount = Carts.Get(Shopcart.Mvc.Auth.SessionStore.SessionId(user)).Count;
+    string Link(string path) => Context.Request.Path.StartsWithSegments(path) ? "nav-link is-current" : "nav-link";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#181d26" />
+    <title>@ViewData["Title"] · Shopcart</title>
+    <link rel="stylesheet" href="~/site.css" asp-append-version="true" />
+    @* Dates are formatted on the server; this tells it the browser's time zone. *@
+    <script>document.cookie = "tz=" + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone) + ";path=/;samesite=lax;max-age=31536000";</script>
+    <script src="~/site.js" asp-append-version="true" defer></script>
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/"><span class="brand-mark">S</span> Shopcart</a>
+        <div class="topbar-right">
+            <span class="live" data-live-status><span class="live-dot"></span><span data-live-text>Live connecting</span></span>
+            <div class="user" title="@name">
+                <span class="avatar" aria-hidden="true">@initials</span>
+                <span class="user-text">
+                    <span class="user-name">@name</span>
+                    <span class="user-role">@(admin ? "Admin" : "Customer")</span>
+                </span>
+            </div>
+        </div>
+    </header>
+    <div class="layout">
+        <aside class="sidebar">
+            @if (admin)
+            {
+                <div class="nav-label">ADMIN</div>
+                <a class="@Link("/dashboard")" href="/dashboard">@Icons.Svg("layout-dashboard", 18) Dashboard</a>
+                <a class="@Link("/orders")" href="/orders">@Icons.Svg("list-ordered", 18) Orders</a>
+                <a class="@Link("/products")" href="/products">@Icons.Svg("package", 18) Products</a>
+                <a class="@Link("/users")" href="/users">@Icons.Svg("users", 18) Users</a>
+            }
+            @if (user.IsInRole("Customer"))
+            {
+                <div class="nav-label">SHOPPING</div>
+                <a class="@Link("/shop")" href="/shop">
+                    @Icons.Svg("shopping-bag", 18) Shop
+                    @if (cartCount > 0)
+                    {
+                        <span class="nav-count">@cartCount</span>
+                    }
+                </a>
+                <a class="@Link("/orders")" href="/orders">@Icons.Svg("list-ordered", 18) My orders</a>
+            }
+            <form class="nav-bottom" method="post" action="/logout">
+                @Html.AntiForgeryToken()
+                <button class="nav-link">@Icons.Svg("log-out", 18) Sign out</button>
+            </form>
+        </aside>
+        <main class="content" @(ViewData["Live"] is true ? "data-live" : "")>
+            @RenderBody()
+        </main>
+    </div>
+</body>
+</html>

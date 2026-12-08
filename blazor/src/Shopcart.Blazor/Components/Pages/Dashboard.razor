@@ -1,0 +1,147 @@
+@page "/dashboard"
+@attribute [Authorize(Roles = "Admin")]
+@inherits LivePage
+@inject ApiClient Api
+
+<PageTitle>Dashboard · Shopcart</PageTitle>
+
+@if (loadError is not null)
+{
+    <div class="card on-canvas table-state">@loadError</div>
+}
+else if (data is null)
+{
+    <div class="card on-canvas table-state">Loading dashboard…</div>
+}
+else
+{
+    <section>
+        <div class="crumbs">Admin / <span>Dashboard</span></div>
+        <div class="page-head">
+            <div>
+                <h1>Dashboard</h1>
+                <p class="page-sub">Orders awaiting a decision, revenue and stock at a glance.</p>
+            </div>
+            <a class="btn btn-primary btn-sm" href="orders?status=1">Review pending orders</a>
+        </div>
+        <div class="stat-grid">
+            <a class="stat-card alt-peach stat-link" href="orders?status=1">
+                <div class="stat-label">Pending approval</div>
+                <div class="stat-value">@Count(OrderStatus.Pending)</div>
+                <div class="stat-meta">Stock is reserved for these</div>
+            </a>
+            <div class="stat-card alt-mint">
+                <div class="stat-label">Approved revenue</div>
+                <div class="stat-value">@Money.Format(data.ApprovedRevenue)</div>
+                <div class="stat-meta">@Count(OrderStatus.Approved) approved orders</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Customers</div>
+                <div class="stat-value">@data.Customers</div>
+                <div class="stat-meta">@Count(OrderStatus.Rejected) rejected · @Count(OrderStatus.Cancelled) cancelled orders</div>
+            </div>
+            <div class="stat-card alt-yellow">
+                <div class="stat-label">Products for sale</div>
+                <div class="stat-value">@data.ActiveProducts</div>
+                <div class="stat-meta">@data.LowStock.Count low on stock</div>
+            </div>
+        </div>
+        <div class="dashboard-grid">
+            <div class="card on-canvas">
+                <div class="card-title">Top products</div>
+                @if (data.TopProducts.Count == 0)
+                {
+                    <p class="card-note">No approved orders yet.</p>
+                }
+                else
+                {
+                    <table class="data compact">
+                        <thead><tr><th>Product</th><th>Units</th><th>Revenue</th></tr></thead>
+                        <tbody>
+                            @foreach (TopProduct row in data.TopProducts)
+                            {
+                                <tr>
+                                    <td><span class="cell-strong">@row.Name</span><span class="cell-sub">@row.Sku</span></td>
+                                    <td>@row.UnitsSold</td>
+                                    <td>@Money.Format(row.Revenue)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+            <div class="card on-canvas">
+                <div class="card-title">Top customers</div>
+                @if (data.TopCustomers.Count == 0)
+                {
+                    <p class="card-note">No approved orders yet.</p>
+                }
+                else
+                {
+                    <table class="data compact">
+                        <thead><tr><th>Customer</th><th>Orders</th><th>Spent</th></tr></thead>
+                        <tbody>
+                            @foreach (TopCustomer row in data.TopCustomers)
+                            {
+                                <tr>
+                                    <td><span class="cell-strong">@row.UserName</span></td>
+                                    <td>@row.ApprovedOrders</td>
+                                    <td>@Money.Format(row.TotalSpent)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+            <div class="card on-canvas">
+                <div class="card-title">Low stock</div>
+                @if (data.LowStock.Count == 0)
+                {
+                    <p class="card-note">Every active product has more than 5 units.</p>
+                }
+                else
+                {
+                    <table class="data compact">
+                        <thead><tr><th>Product</th><th>Available</th></tr></thead>
+                        <tbody>
+                            @foreach (LowStockProduct row in data.LowStock)
+                            {
+                                <tr>
+                                    <td><span class="cell-strong">@row.Name</span><span class="cell-sub">@row.Sku</span></td>
+                                    <td>
+                                        <span class="@(row.StockQuantity == 0 ? "text-danger" : "text-warn")">
+                                            @(row.StockQuantity == 0 ? "Sold out" : row.StockQuantity)
+                                        </span>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                <a class="card-note" href="products">Manage products →</a>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    private DashboardDto? data;
+    private string? loadError;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    protected override async Task ReloadAsync()
+    {
+        try
+        {
+            data = await Api.GetAsync<DashboardDto>("/api/v1/dashboard");
+            loadError = null;
+        }
+        catch (ApiException exception)
+        {
+            loadError = exception.Message;
+        }
+    }
+
+    private int Count(OrderStatus status) => data!.Orders.FirstOrDefault(row => row.Status == status)?.Count ?? 0;
+}

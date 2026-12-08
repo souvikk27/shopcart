@@ -1,0 +1,38 @@
+# Build output (.NET)
+**/bin/
+**/obj/
+
+# Node / Vite (ui)
+**/node_modules/
+ui/dist/
+*.tsbuildinfo
+
+# Generated API client (regenerate with `pnpm gen:api` in ui/)
+ui/src/api/generated/*.ts
+ui/src/api/generated/*.js
+ui/src/api/generated/openapi.json
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+appsettings.Local.json
+*.user
+api/src/**/Properties/launchSettings.json
+
+# Logs
+logs/
+*.log
+
+# IDE and OS
+.vs/
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Test output
+TestResults/
+coverage/

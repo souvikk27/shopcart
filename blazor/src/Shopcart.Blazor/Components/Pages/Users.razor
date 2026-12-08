@@ -1,0 +1,273 @@
+@page "/users"
+@attribute [Authorize(Roles = "Admin")]
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject ClientTime Time
+@inject IJSRuntime JS
+
+<PageTitle>Users · Shopcart</PageTitle>
+
+<section>
+    <div class="crumbs">Admin / <span>Users</span></div>
+    <div class="page-head">
+        <div>
+            <h1>Users</h1>
+            <p class="page-sub">Users with order history are deactivated rather than deleted, so their orders stay intact.</p>
+        </div>
+        <button class="btn btn-primary btn-sm" @onclick="() => creating = true"><Icon Name="plus" /> New user</button>
+    </div>
+    <div class="filter-tabs" role="tablist" aria-label="Filter by role">
+        @foreach ((string label, string? value) in RoleFilters)
+        {
+            <button role="tab" aria-selected="@(role == value ? "true" : "false")" class="@(role == value ? "is-active" : "")"
+                    @onclick='() => Navigation.SetQuery("role", value)'>
+                @label
+            </button>
+        }
+    </div>
+    <div class="toolbar">
+        <label class="search-control">
+            <Icon Name="search" />
+            <input class="text-input" @bind="searchText" @bind:event="oninput" @bind:after="SearchChangedAsync"
+                   placeholder="Search name or email..." aria-label="Search users" />
+        </label>
+        <select class="text-input compact-select" value="@(status ?? "")" aria-label="Filter by status"
+                @onchange='args => Navigation.SetQuery("status", (string?)args.Value)'>
+            <option value="">Any status</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Deactivated</option>
+        </select>
+        <select class="text-input compact-select" value="@(activity ?? "")" aria-label="Filter by order activity"
+                @onchange='args => Navigation.SetQuery("activity", (string?)args.Value)'>
+            <option value="">Any order activity</option>
+            <option value="HasOrders">Has orders</option>
+            <option value="HasPending">Has pending orders</option>
+            <option value="NoOrders">Never ordered</option>
+        </select>
+        <select class="text-input compact-select" value="@pageSize" aria-label="Page size"
+                @onchange='args => Navigation.SetQuery("pageSize", int.Parse((string)args.Value!))'>
+            <option value="10">10 / page</option>
+            <option value="20">20 / page</option>
+            <option value="50">50 / page</option>
+        </select>
+        <button class="btn btn-secondary btn-sm" disabled="@loading" @onclick="ReloadAsync">
+            <Icon Name="refresh-cw" Size="15" Class="@(loading ? "spin" : null)" /> Refresh
+        </button>
+    </div>
+    @if (removeError is not null)
+    {
+        <div class="card on-canvas form-alert" role="alert">@removeError</div>
+    }
+    @if (loadError is not null)
+    {
+        <div class="card on-canvas table-state">
+            <strong>Users could not be loaded.</strong>
+            <p class="card-note">@loadError</p>
+            <button class="btn btn-secondary btn-sm" @onclick="ReloadAsync">Try again</button>
+        </div>
+    }
+    else if (result is null)
+    {
+        <div class="card on-canvas table-state">Loading users…</div>
+    }
+    else if (total == 0)
+    {
+        <div class="card on-canvas table-state">
+            <strong>No users found.</strong>
+            @if (search != "" || role is not null || status is not null || activity is not null)
+            {
+                <button class="btn btn-secondary btn-sm" @onclick="ClearFilters">Clear search and filters</button>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th><button class="th-sort" @onclick='() => SortBy("name")'>User@(Mark("name"))</button></th>
+                        <th>Role</th>
+                        <th><button class="th-sort" @onclick='() => SortBy("orders")'>Orders@(Mark("orders"))</button></th>
+                        <th>Pending</th>
+                        <th><button class="th-sort" @onclick='() => SortBy("spent")'>Spent@(Mark("spent"))</button></th>
+                        <th><button class="th-sort" @onclick='() => SortBy("lastOrder")'>Last order@(Mark("lastOrder"))</button></th>
+                        <th><button class="th-sort" @onclick='() => SortBy("created")'>Joined@(Mark("created"))</button></th>
+                        <th>Status</th>
+                        <th aria-label="Actions"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (UserDto user in result.Items)
+                    {
+                        <tr @key="user.Id">
+                            <td>
+                                <span class="cell-strong">@user.UserName</span>
+                                <span class="cell-sub">@user.Email</span>
+                            </td>
+                            <td>@string.Join(", ", user.Roles)</td>
+                            <td>
+                                @if (user.OrderCount > 0)
+                                {
+                                    <a href="orders?search=@Uri.EscapeDataString(user.UserName)">@user.OrderCount</a>
+                                }
+                                else
+                                {
+                                    <text>0</text>
+                                }
+                            </td>
+                            <td>@user.PendingOrderCount</td>
+                            <td>@Money.Format(user.TotalSpent)</td>
+                            <td>@Time.Format(user.LastOrderAtUtc)</td>
+                            <td>@Time.Format(user.CreatedAtUtc)</td>
+                            <td><span class="badge @(user.IsActive ? "mint" : "coral")">@(user.IsActive ? "Active" : "Deactivated")</span></td>
+                            <td class="row-actions">
+                                <button class="btn btn-secondary btn-sm" @onclick="() => editing = user">Edit</button>
+                                <button class="btn btn-secondary btn-sm" disabled="@(removing || user.Id == myId)"
+                                        title="@(user.OrderCount > 0 ? "Has orders: deactivate instead" : null)" @onclick="() => RemoveAsync(user)">
+                                    Delete
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="page" PageSize="pageSize" Total="total" ItemLabel="user" OnPageChange='target => Navigation.SetQuery("page", target)' />
+    }
+    @if (creating)
+    {
+        <UserCreateModal OnClose="() => creating = false" OnSaved="ReloadAsync" />
+    }
+    @if (editing is not null)
+    {
+        <UserEditModal User="editing" IsSelf="@(editing.Id == myId)" OnClose="() => editing = null" OnSaved="ReloadAsync" />
+    }
+</section>
+
+@code {
+    private static readonly (string Label, string? Value)[] RoleFilters = [("All", null), ("Customers", "Customer"), ("Admins", "Admin")];
+
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    [SupplyParameterFromQuery] public int? PageSize { get; set; }
+    [SupplyParameterFromQuery] public string? Sort { get; set; }
+    [SupplyParameterFromQuery] public string? Order { get; set; }
+    [SupplyParameterFromQuery] public string? Search { get; set; }
+    [SupplyParameterFromQuery] public string? Role { get; set; }
+    [SupplyParameterFromQuery] public string? Status { get; set; }
+    [SupplyParameterFromQuery] public string? Activity { get; set; }
+
+    private Guid myId;
+    private int page;
+    private int pageSize;
+    private string sort = "";
+    private string order = "";
+    private string search = "";
+    private string? role;
+    private string? status;
+    private string? activity;
+    private string searchText = "";
+    private string? appliedSearch;
+    private PagedResult<UserDto>? result;
+    private int total;
+    private bool loading;
+    private string? loadError;
+    private string? removeError;
+    private bool removing;
+    private bool creating;
+    private UserDto? editing;
+    private CancellationTokenSource? debounce;
+
+    protected override async Task OnInitializedAsync() =>
+        myId = Guid.TryParse((await AuthenticationState).User.FindFirst("sub")?.Value, out Guid id) ? id : Guid.Empty;
+
+    protected override Task OnParametersSetAsync()
+    {
+        page = Math.Max(1, Page ?? 1);
+        pageSize = Math.Max(1, PageSize ?? 20);
+        sort = Sort ?? "name";
+        order = Order == "desc" ? "desc" : "asc";
+        search = Search ?? "";
+        role = Role is "Admin" or "Customer" ? Role : null;
+        status = Status is "Active" or "Inactive" ? Status : null;
+        activity = Activity is "HasOrders" or "HasPending" or "NoOrders" ? Activity : null;
+        if (appliedSearch != search) searchText = appliedSearch = search;
+        return ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        loading = true;
+        try
+        {
+            result = await Api.GetAsync<PagedResult<UserDto>>("/api/v1/users?" + ApiClient.Query(
+                ("page", page), ("pageSize", pageSize), ("sort", sort), ("direction", order), ("search", search.Trim()),
+                ("role", role), ("status", status), ("activity", activity)));
+            total = result.TotalCount ?? 0;
+            loadError = null;
+        }
+        catch (ApiException exception)
+        {
+            loadError = exception.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SearchChangedAsync()
+    {
+        debounce?.Cancel();
+        debounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, debounce.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        if (searchText != search) Navigation.SetQuery("search", searchText, replace: true);
+    }
+
+    // Text columns start A-Z; number and date columns start with the largest or most recent first.
+    private void SortBy(string column)
+    {
+        string first = column is "name" or "email" ? "asc" : "desc";
+        string next = sort == column ? (order == "asc" ? "desc" : "asc") : first;
+        Navigation.SetSort(column, next, resetPage: true);
+    }
+
+    private string Mark(string column) => QueryNavigation.SortMark(column, sort, order);
+
+    private void ClearFilters()
+    {
+        searchText = appliedSearch = "";
+        Navigation.ClearQuery();
+    }
+
+    private async Task RemoveAsync(UserDto user)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Delete {user.UserName}? This cannot be undone.")) return;
+        removing = true;
+        removeError = null;
+        try
+        {
+            await Api.SendAsync(HttpMethod.Delete, $"/api/v1/users/{user.Id}");
+        }
+        catch (ApiException exception)
+        {
+            removeError = exception.Message;
+        }
+        finally
+        {
+            removing = false;
+        }
+
+        await ReloadAsync();
+    }
+}

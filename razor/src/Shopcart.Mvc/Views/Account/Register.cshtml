@@ -1,0 +1,37 @@
+@model RegisterForm
+@{
+    Layout = "_AuthLayout";
+    ViewData["Title"] = "Create account";
+}
+<form class="auth-box" method="post" action="/register">
+    @Html.AntiForgeryToken()
+    <div class="brand"><span class="brand-mark">S</span> Shopcart</div>
+    <h1>Create account</h1>
+    <p class="page-lead">Create an Identity account for this workspace.</p>
+    @if (ViewData["Error"] is string error)
+    {
+        <div class="alert">@error</div>
+    }
+    <label class="field">
+        <span>Username</span>
+        <input class="input" asp-for="UserName" />
+        <span class="field-error" asp-validation-for="UserName"></span>
+    </label>
+    <label class="field">
+        <span>Email</span>
+        <input class="input" asp-for="Email" type="email" />
+        <span class="field-error" asp-validation-for="Email"></span>
+    </label>
+    <label class="field">
+        <span>Password</span>
+        <input class="input" asp-for="Password" type="password" />
+        <span class="field-error" asp-validation-for="Password"></span>
+    </label>
+    <label class="field">
+        <span>Tenant</span>
+        <input class="input" asp-for="TenantId" />
+        <span class="field-error" asp-validation-for="TenantId"></span>
+    </label>
+    <button class="button button-primary button-wide">Create account</button>
+    <p class="auth-foot">Already registered? <a href="/login">Sign in</a></p>
+</form>

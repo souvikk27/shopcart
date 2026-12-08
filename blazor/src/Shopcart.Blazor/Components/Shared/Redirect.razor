@@ -1,0 +1,8 @@
+@inject NavigationManager Navigation
+
+@code {
+    [Parameter, EditorRequired] public string To { get; set; } = "/";
+
+    // A full load, so a sign-in redirect reaches the server-rendered login page.
+    protected override void OnInitialized() => Navigation.NavigateTo(To, forceLoad: To == "/login", replace: true);
+}

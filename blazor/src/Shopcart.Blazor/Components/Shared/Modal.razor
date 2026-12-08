@@ -1,0 +1,21 @@
+<div class="modal-overlay is-open" role="presentation" @onmousedown="OnClose" @onkeydown="CloseOnEscape">
+    <div class="modal@(Wide ? " order-form-modal" : "")" role="dialog" aria-modal="true" aria-labelledby="@titleId"
+         @onmousedown:stopPropagation="true">
+        <div class="modal-head">
+            <h3 id="@titleId">@Title</h3>
+            <button class="btn-icon-circular" aria-label="Close" @onclick="OnClose"><Icon Name="x" Size="18" /></button>
+        </div>
+        @ChildContent
+    </div>
+</div>
+
+@code {
+    private readonly string titleId = $"modal-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public bool Wide { get; set; }
+
+    private Task CloseOnEscape(KeyboardEventArgs args) => args.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

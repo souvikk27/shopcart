@@ -1,0 +1,17 @@
+@page "/"
+@page "/{*Rest}"
+@attribute [Authorize]
+@inject NavigationManager Navigation
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    /// <summary>Unknown paths land here too and go to the role's home page.</summary>
+    [Parameter] public string? Rest { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        ClaimsPrincipal user = (await AuthenticationState).User;
+        Navigation.NavigateTo(user.IsInRole("Admin") ? "/dashboard" : "/shop", replace: true);
+    }
+}

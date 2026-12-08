@@ -1,0 +1,55 @@
+{
+    "openapi": "3.0.3",
+    "info": { "title": "Shopcart API snapshot", "version": "1.0.0" },
+    "servers": [{ "url": "http://localhost:5000" }],
+    "paths": {
+        "/health/ready": {
+            "get": {
+                "operationId": "getHealthReady",
+                "responses": { "200": { "description": "Ready" } }
+            }
+        },
+        "/api/v1/auth/login": {
+            "post": { "operationId": "login", "responses": { "200": { "description": "Login" } } }
+        },
+        "/api/v1/auth/register": {
+            "post": {
+                "operationId": "register",
+                "responses": { "200": { "description": "Register" } }
+            }
+        },
+        "/api/v1/auth/refresh": {
+            "post": {
+                "operationId": "refresh",
+                "responses": { "200": { "description": "Refresh" } }
+            }
+        },
+        "/api/v1/auth/logout": {
+            "post": { "operationId": "logout", "responses": { "204": { "description": "Logout" } } }
+        },
+        "/api/v1/orders": {
+            "get": {
+                "operationId": "listOrders",
+                "responses": { "200": { "description": "Orders" } }
+            },
+            "post": {
+                "operationId": "createOrder",
+                "responses": { "200": { "description": "Created" } }
+            }
+        },
+        "/api/v1/orders/{id}": {
+            "get": {
+                "operationId": "getOrder",
+                "responses": { "200": { "description": "Order" } }
+            },
+            "put": {
+                "operationId": "updateOrder",
+                "responses": { "200": { "description": "Updated" } }
+            },
+            "delete": {
+                "operationId": "deleteOrder",
+                "responses": { "204": { "description": "Deleted" } }
+            }
+        }
+    }
+}

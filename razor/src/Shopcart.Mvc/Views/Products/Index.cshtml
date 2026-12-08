@@ -1,0 +1,188 @@
+@model ProductsPage
+@{
+    var list = Model.List;
+    ViewData["Title"] = "Products";
+    ViewData["Live"] = true;
+    string here = Context.Request.Path + Context.Request.QueryString;
+    (string Label, string? Value)[] tabs = [("All", null), ("Active", "Active"), ("Inactive", "Inactive")];
+    (string Label, string Value)[] stockFilters = [("Any stock", ""), ("In stock", "InStock"), ("Low stock (1-5)", "Low"), ("Sold out", "SoldOut")];
+    IHtmlContent Sort(string column, string label) => SortLinks.Header(Context.Request, column, label, list.Sort, list.Order, "asc");
+}
+<section>
+    <div class="crumbs">Admin / <span>Products</span></div>
+    <div class="page-header">
+        <div>
+            <h1>Products</h1>
+            <p class="page-lead">Stock shown is what is still available; pending orders have already reserved theirs.</p>
+        </div>
+        <a class="button button-primary button-small" href="@Context.Request.With(("page", list.Page), ("new", true))">@Icons.Svg("plus") New product</a>
+    </div>
+    <nav class="tabs" aria-label="Filter by status">
+        @foreach (var tab in tabs)
+        {
+            <a class="tab @(Model.Status == tab.Value ? "is-current" : "")" href="@Context.Request.With(("status", tab.Value))">@tab.Label</a>
+        }
+    </nav>
+    <form class="toolbar" method="get" data-filter>
+        <input type="hidden" name="status" value="@Model.Status" />
+        <input type="hidden" name="sort" value="@Context.Request.Query["sort"]" />
+        <input type="hidden" name="order" value="@Context.Request.Query["order"]" />
+        <label class="search">
+            @Icons.Svg("search")
+            <input class="input" type="search" name="search" value="@list.Search" placeholder="Search name, SKU or description..." aria-label="Search products" />
+        </label>
+        <select class="input input-narrow" name="stock" aria-label="Filter by stock">
+            @foreach (var filter in stockFilters)
+            {
+                <option value="@filter.Value" selected="@((Model.Stock ?? "") == filter.Value)">@filter.Label</option>
+            }
+        </select>
+        <partial name="_PageSize" model="list.PageSize" />
+        <a class="button button-secondary button-small" href="@Context.Request.With(("page", list.Page))">@Icons.Svg("refresh-cw", 15) Refresh</a>
+    </form>
+    @if (Model.RemoveError is not null)
+    {
+        <div class="notice" role="alert">@Model.RemoveError</div>
+    }
+    @if (!list.Loaded)
+    {
+        <div class="panel empty-state">
+            <strong>Products could not be loaded.</strong>
+            <p class="note">@list.Error</p>
+            <a class="button button-secondary button-small" href="@here">Try again</a>
+        </div>
+    }
+    else if (list.Total == 0)
+    {
+        <div class="panel empty-state">
+            <strong>No products found.</strong>
+            @if (list.Search != "" || Model.Status is not null || Model.Stock is not null)
+            {
+                <a class="button button-secondary button-small" href="/products">Clear search and filters</a>
+            }
+            else
+            {
+                <p class="note">Create the first product to start selling.</p>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>@Sort("name", "Product")</th>
+                        <th>@Sort("sku", "SKU")</th>
+                        <th>@Sort("price", "Price")</th>
+                        <th>@Sort("stock", "Available")</th>
+                        <th>Reserved</th>
+                        <th>Sold</th>
+                        <th>Status</th>
+                        <th><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (ProductDto product in list.Items)
+                    {
+                        <tr>
+                            <td><span class="strong">@product.Name</span><span class="sub">@product.Description</span></td>
+                            <td><code>@product.Sku</code></td>
+                            <td>@Money.Format(product.Price)</td>
+                            <td>
+                                <span class="@(product.StockQuantity == 0 ? "danger" : product.StockQuantity <= 5 ? "warn" : null)">
+                                    @(product.StockQuantity == 0 ? "Sold out" : product.StockQuantity)
+                                </span>
+                            </td>
+                            <td>@product.ReservedUnits</td>
+                            <td>@product.UnitsSold</td>
+                            <td><span class="tag @(product.IsActive ? "tag-mint" : "")">@(product.IsActive ? "Active" : "Inactive")</span></td>
+                            <td>
+                                <div class="row-actions">
+                                    <a class="button button-secondary button-small" href="@Context.Request.With(("page", list.Page), ("edit", product.Id))">Edit</a>
+                                    <form method="post" action="/products/@product.Id/delete" data-confirm="Delete @product.Name? Past orders keep their lines.">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="eTag" value="@product.ETag" />
+                                        <input type="hidden" name="returnUrl" value="@here" />
+                                        <button class="button button-secondary button-small">Delete</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_Pager" model='new PagerModel(list.Page, list.PageSize, list.Total, "product")' />
+    }
+
+    @if (Model.Editor is ProductForm editor)
+    {
+        string close = Context.Request.With(("page", list.Page));
+        <div class="overlay" data-close-url="@close">
+            <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="product-title">
+                <div class="dialog-head">
+                    <h3 id="product-title">@Model.EditorTitle</h3>
+                    <a class="icon-button" href="@close" aria-label="Close">@Icons.Svg("x", 18)</a>
+                </div>
+                <form class="stack" method="post" action="@close">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" asp-for="Editor!.Id" />
+                    <input type="hidden" asp-for="Editor!.ETag" />
+                    @if (Model.EditorError is ApiException error)
+                    {
+                        <div class="alert" role="alert">
+                            @if (error.ErrorCode == "concurrency_conflict")
+                            {
+                                <text>Stock or details changed since you opened this (an order may have been placed). </text>
+                                <button class="button-link" name="command" value="latest" formnovalidate>Use the latest stock and keep my other edits</button>
+                            }
+                            else
+                            {
+                                @error.Message
+                            }
+                        </div>
+                    }
+                    <div class="form-grid-2">
+                        <label class="field">
+                            <span>SKU</span>
+                            <input class="input" asp-for="Editor!.Sku" />
+                            <span class="field-error" asp-validation-for="Editor!.Sku"></span>
+                        </label>
+                        <label class="field">
+                            <span>Name</span>
+                            <input class="input" asp-for="Editor!.Name" />
+                            <span class="field-error" asp-validation-for="Editor!.Name"></span>
+                        </label>
+                    </div>
+                    <label class="field">
+                        <span>Description</span>
+                        <textarea class="input" asp-for="Editor!.Description" rows="2"></textarea>
+                        <span class="field-error" asp-validation-for="Editor!.Description"></span>
+                    </label>
+                    <div class="form-grid-2">
+                        <label class="field">
+                            <span>Price</span>
+                            <input class="input" asp-for="Editor!.Price" type="number" step="0.01" min="0" />
+                            <span class="field-error" asp-validation-for="Editor!.Price"></span>
+                        </label>
+                        <label class="field">
+                            <span>Available stock</span>
+                            <input class="input" asp-for="Editor!.StockQuantity" type="number" min="0" />
+                            <span class="field-error" asp-validation-for="Editor!.StockQuantity"></span>
+                        </label>
+                    </div>
+                    <label class="check">
+                        <input asp-for="Editor!.IsActive" /> For sale (customers can see and order it)
+                    </label>
+                    <div class="form-actions">
+                        <a class="button button-secondary" href="@close">Cancel</a>
+                        <button class="button button-primary" name="command" value="save" data-busy="Saving…">
+                            @(editor.Id is null ? "Create product" : "Save changes")
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+</section>

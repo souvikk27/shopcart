@@ -1,0 +1,221 @@
+@model UsersPage
+@{
+    var list = Model.List;
+    ViewData["Title"] = "Users";
+    string here = Context.Request.Path + Context.Request.QueryString;
+    string close = Context.Request.With(("page", list.Page));
+    (string Label, string? Value)[] tabs = [("All", null), ("Customers", "Customer"), ("Admins", "Admin")];
+    // Text columns start A-Z; number and date columns start with the largest or most recent first.
+    IHtmlContent Sort(string column, string label) =>
+        SortLinks.Header(Context.Request, column, label, list.Sort, list.Order, column is "name" or "email" ? "asc" : "desc");
+}
+<section>
+    <div class="crumbs">Admin / <span>Users</span></div>
+    <div class="page-header">
+        <div>
+            <h1>Users</h1>
+            <p class="page-lead">Users with order history are deactivated rather than deleted, so their orders stay intact.</p>
+        </div>
+        <a class="button button-primary button-small" href="@Context.Request.With(("page", list.Page), ("new", true))">@Icons.Svg("plus") New user</a>
+    </div>
+    <nav class="tabs" aria-label="Filter by role">
+        @foreach (var tab in tabs)
+        {
+            <a class="tab @(Model.Role == tab.Value ? "is-current" : "")" href="@Context.Request.With(("role", tab.Value))">@tab.Label</a>
+        }
+    </nav>
+    <form class="toolbar" method="get" data-filter>
+        <input type="hidden" name="role" value="@Model.Role" />
+        <input type="hidden" name="sort" value="@Context.Request.Query["sort"]" />
+        <input type="hidden" name="order" value="@Context.Request.Query["order"]" />
+        <label class="search">
+            @Icons.Svg("search")
+            <input class="input" type="search" name="search" value="@list.Search" placeholder="Search name or email..." aria-label="Search users" />
+        </label>
+        <select class="input input-narrow" name="status" aria-label="Filter by status">
+            <option value="">Any status</option>
+            <option value="Active" selected="@(Model.Status == "Active")">Active</option>
+            <option value="Inactive" selected="@(Model.Status == "Inactive")">Deactivated</option>
+        </select>
+        <select class="input input-narrow" name="activity" aria-label="Filter by order activity">
+            <option value="">Any order activity</option>
+            <option value="HasOrders" selected="@(Model.Activity == "HasOrders")">Has orders</option>
+            <option value="HasPending" selected="@(Model.Activity == "HasPending")">Has pending orders</option>
+            <option value="NoOrders" selected="@(Model.Activity == "NoOrders")">Never ordered</option>
+        </select>
+        <partial name="_PageSize" model="list.PageSize" />
+        <a class="button button-secondary button-small" href="@close">@Icons.Svg("refresh-cw", 15) Refresh</a>
+    </form>
+    @if (Model.RemoveError is not null)
+    {
+        <div class="notice" role="alert">@Model.RemoveError</div>
+    }
+    @if (!list.Loaded)
+    {
+        <div class="panel empty-state">
+            <strong>Users could not be loaded.</strong>
+            <p class="note">@list.Error</p>
+            <a class="button button-secondary button-small" href="@here">Try again</a>
+        </div>
+    }
+    else if (list.Total == 0)
+    {
+        <div class="panel empty-state">
+            <strong>No users found.</strong>
+            @if (list.Search != "" || Model.Role is not null || Model.Status is not null || Model.Activity is not null)
+            {
+                <a class="button button-secondary button-small" href="/users">Clear search and filters</a>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>@Sort("name", "User")</th>
+                        <th>Role</th>
+                        <th>@Sort("orders", "Orders")</th>
+                        <th>Pending</th>
+                        <th>@Sort("spent", "Spent")</th>
+                        <th>@Sort("lastOrder", "Last order")</th>
+                        <th>@Sort("created", "Joined")</th>
+                        <th>Status</th>
+                        <th><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (UserDto user in list.Items)
+                    {
+                        <tr>
+                            <td><span class="strong">@user.UserName</span><span class="sub">@user.Email</span></td>
+                            <td>@string.Join(", ", user.Roles)</td>
+                            <td>
+                                @if (user.OrderCount > 0)
+                                {
+                                    <a class="link" href="/orders?search=@Uri.EscapeDataString(user.UserName)">@user.OrderCount</a>
+                                }
+                                else
+                                {
+                                    <text>0</text>
+                                }
+                            </td>
+                            <td>@user.PendingOrderCount</td>
+                            <td>@Money.Format(user.TotalSpent)</td>
+                            <td>@Time.Format(user.LastOrderAtUtc)</td>
+                            <td>@Time.Format(user.CreatedAtUtc)</td>
+                            <td><span class="tag @(user.IsActive ? "tag-mint" : "tag-coral")">@(user.IsActive ? "Active" : "Deactivated")</span></td>
+                            <td>
+                                <div class="row-actions">
+                                    <a class="button button-secondary button-small" href="@Context.Request.With(("page", list.Page), ("edit", user.Id))">Edit</a>
+                                    <form method="post" action="/users/@user.Id/delete" data-confirm="Delete @user.UserName? This cannot be undone.">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="returnUrl" value="@here" />
+                                        <button class="button button-secondary button-small" disabled="@(user.Id == Model.MyId)"
+                                                title="@(user.OrderCount > 0 ? "Has orders: deactivate instead" : null)">Delete</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_Pager" model='new PagerModel(list.Page, list.PageSize, list.Total, "user")' />
+    }
+
+    @if (Model.Creating is not null)
+    {
+        <div class="overlay" data-close-url="@close">
+            <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="user-title">
+                <div class="dialog-head">
+                    <h3 id="user-title">New user</h3>
+                    <a class="icon-button" href="@close" aria-label="Close">@Icons.Svg("x", 18)</a>
+                </div>
+                <form class="stack" method="post" action="@close">
+                    @Html.AntiForgeryToken()
+                    @if (Model.EditorError is not null)
+                    {
+                        <div class="alert">@Model.EditorError</div>
+                    }
+                    <div class="form-grid-2">
+                        <label class="field">
+                            <span>User name</span>
+                            <input class="input" asp-for="Creating!.UserName" autocomplete="off" />
+                            <span class="field-error" asp-validation-for="Creating!.UserName"></span>
+                        </label>
+                        <label class="field">
+                            <span>Role</span>
+                            <select class="input" asp-for="Creating!.Role">
+                                <option value="Customer">Customer</option>
+                                <option value="Admin">Admin</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="field">
+                        <span>Email</span>
+                        <input class="input" asp-for="Creating!.Email" type="email" />
+                        <span class="field-error" asp-validation-for="Creating!.Email"></span>
+                    </label>
+                    <label class="field">
+                        <span>Initial password</span>
+                        <input class="input" asp-for="Creating!.Password" type="password" autocomplete="new-password" />
+                        <span class="field-error" asp-validation-for="Creating!.Password"></span>
+                    </label>
+                    <div class="form-actions">
+                        <a class="button button-secondary" href="@close">Cancel</a>
+                        <button class="button button-primary" name="command" value="create" data-busy="Creating…">Create user</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+    @if (Model.Editing is UserEditForm editing)
+    {
+        bool self = editing.Id == Model.MyId;
+        <div class="overlay" data-close-url="@close">
+            <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="user-title">
+                <div class="dialog-head">
+                    <h3 id="user-title">Edit @editing.UserName</h3>
+                    <a class="icon-button" href="@close" aria-label="Close">@Icons.Svg("x", 18)</a>
+                </div>
+                <form class="stack" method="post" action="@close">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" asp-for="Editing!.Id" />
+                    <input type="hidden" asp-for="Editing!.UserName" />
+                    @if (Model.EditorError is not null)
+                    {
+                        <div class="alert">@Model.EditorError</div>
+                    }
+                    <label class="field">
+                        <span>Email</span>
+                        <input class="input" asp-for="Editing!.Email" type="email" />
+                        <span class="field-error" asp-validation-for="Editing!.Email"></span>
+                    </label>
+                    @if (self)
+                    {
+                        @* Disabled fields are not posted; send the current values so an admin cannot demote or deactivate themselves here. *@
+                        <input type="hidden" asp-for="Editing!.Role" />
+                        <input type="hidden" name="Editing.IsActive" value="true" />
+                    }
+                    <label class="field">
+                        <span>Role</span>
+                        <select class="input" asp-for="Editing!.Role" disabled="@self" name="@(self ? "" : "Editing.Role")">
+                            <option value="Customer">Customer</option>
+                            <option value="Admin">Admin</option>
+                        </select>
+                    </label>
+                    <label class="check">
+                        <input asp-for="Editing!.IsActive" disabled="@self" /> Active (can sign in)
+                    </label>
+                    <p class="note">Changing the role or deactivating signs the user out within 15 minutes, when their access token expires.</p>
+                    <div class="form-actions">
+                        <a class="button button-secondary" href="@close">Cancel</a>
+                        <button class="button button-primary" name="command" value="update" data-busy="Saving…">Save changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+</section>

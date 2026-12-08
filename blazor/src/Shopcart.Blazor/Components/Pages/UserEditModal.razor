@@ -1,0 +1,80 @@
+@using System.ComponentModel.DataAnnotations
+@inject ApiClient Api
+
+<Modal Title="@($"Edit {User.UserName}")" OnClose="OnClose">
+    <EditForm class="order-form" Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        @if (error is not null)
+        {
+            <div class="error-banner">@error</div>
+        }
+        <label class="form-field">
+            Email
+            <InputText class="text-input" type="email" @bind-Value="form.Email" />
+            <FieldError For="() => form.Email" />
+        </label>
+        <label class="form-field">
+            Role
+            <InputSelect class="text-input" disabled="@IsSelf" @bind-Value="form.Role">
+                <option value="Customer">Customer</option>
+                <option value="Admin">Admin</option>
+            </InputSelect>
+        </label>
+        <label class="checkbox-field">
+            <InputCheckbox disabled="@IsSelf" @bind-Value="form.IsActive" /> Active (can sign in)
+        </label>
+        <p class="card-note">Changing the role or deactivating signs the user out within 15 minutes, when their access token expires.</p>
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" @onclick="OnClose">Cancel</button>
+            <button class="btn btn-primary" type="submit" disabled="@saving">@(saving ? "Saving…" : "Save changes")</button>
+        </div>
+    </EditForm>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public UserDto User { get; set; } = default!;
+    [Parameter] public bool IsSelf { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private UserForm form = new();
+    private string? error;
+    private bool saving;
+
+    protected override void OnInitialized() => form = new UserForm
+    {
+        Email = User.Email ?? "",
+        Role = User.Roles.Contains("Admin") ? "Admin" : "Customer",
+        IsActive = User.IsActive
+    };
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        error = null;
+        try
+        {
+            await Api.SendAsync<UserDto>(HttpMethod.Put, $"/api/v1/users/{User.Id}", new UpdateUserRequest(form.Email, form.Role, form.IsActive));
+            await OnSaved.InvokeAsync();
+            await OnClose.InvokeAsync();
+        }
+        catch (ApiException exception)
+        {
+            error = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private sealed class UserForm
+    {
+        [Required(ErrorMessage = "Enter a valid email"), EmailAddress(ErrorMessage = "Enter a valid email")]
+        public string Email { get; set; } = "";
+
+        public string Role { get; set; } = "Customer";
+
+        public bool IsActive { get; set; }
+    }
+}

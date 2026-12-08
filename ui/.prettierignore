@@ -1,0 +1,5 @@
+# Legacy design reference; it intentionally contains a non-standard template tag.
+admin.html
+dist
+node_modules
+src/api/generated

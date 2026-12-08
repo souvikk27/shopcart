@@ -1,0 +1,222 @@
+@page "/orders"
+@attribute [Authorize]
+@inherits LivePage
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject ClientTime Time
+
+<PageTitle>Orders · Shopcart</PageTitle>
+
+<section>
+    <div class="crumbs">Workspace / <span>@(admin ? "All orders" : "My orders")</span></div>
+    <div class="page-head">
+        <div>
+            <h1>@(admin ? "Orders" : "My orders")</h1>
+            <p class="page-sub">
+                @(admin
+                    ? "Review every customer's orders and approve or reject pending ones."
+                    : "Track your orders. Pending orders can still be edited or cancelled.")
+            </p>
+        </div>
+        @if (customer)
+        {
+            <a class="btn btn-primary btn-sm" href="shop"><Icon Name="plus" /> New order</a>
+        }
+    </div>
+    <div class="filter-tabs" role="tablist" aria-label="Filter by status">
+        @foreach ((string label, OrderStatus? value) in StatusFilters)
+        {
+            <button role="tab" aria-selected="@(status == value ? "true" : "false")" class="@(status == value ? "is-active" : "")"
+                    @onclick='() => Navigation.SetQuery("status", value is null ? null : (int)value)'>
+                @label
+            </button>
+        }
+    </div>
+    <div class="toolbar">
+        <label class="search-control">
+            <Icon Name="search" />
+            <input class="text-input" @bind="searchText" @bind:event="oninput" @bind:after="SearchChangedAsync"
+                   placeholder="@(admin ? "Search number, customer, SKU..." : "Search number or product...")" aria-label="Search orders" />
+        </label>
+        <select class="text-input compact-select" value="@pageSize" aria-label="Page size"
+                @onchange='args => Navigation.SetQuery("pageSize", int.Parse((string)args.Value!))'>
+            <option value="10">10 / page</option>
+            <option value="20">20 / page</option>
+            <option value="50">50 / page</option>
+        </select>
+        <button class="btn btn-secondary btn-sm" disabled="@loading" @onclick="ReloadAsync">
+            <Icon Name="refresh-cw" Size="15" Class="@(loading ? "spin" : null)" /> Refresh
+        </button>
+    </div>
+    @if (loadError is not null)
+    {
+        <div class="card on-canvas table-state">
+            <strong>Orders could not be loaded.</strong>
+            <p class="card-note">@loadError</p>
+            <button class="btn btn-secondary btn-sm" @onclick="ReloadAsync">Try again</button>
+        </div>
+    }
+    else if (result is null)
+    {
+        <div class="card on-canvas table-state">Loading orders…</div>
+    }
+    else if (total == 0)
+    {
+        <div class="card on-canvas table-state">
+            <strong>No orders found.</strong>
+            <p class="card-note">
+                @if (customer && search == "" && status is null)
+                {
+                    <text>You have not placed an order yet. <a href="shop">Go to the shop</a>.</text>
+                }
+                else
+                {
+                    <text>Try a different search or status filter.</text>
+                }
+            </p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th><button class="th-sort" @onclick='() => SortBy("number")'>Order@(Mark("number"))</button></th>
+                        @if (admin)
+                        {
+                            <th><button class="th-sort" @onclick='() => SortBy("customer")'>Customer@(Mark("customer"))</button></th>
+                        }
+                        <th><button class="th-sort" @onclick='() => SortBy("status")'>Status@(Mark("status"))</button></th>
+                        <th><button class="th-sort" @onclick='() => SortBy("total")'>Total@(Mark("total"))</button></th>
+                        <th>Items</th>
+                        <th><button class="th-sort" @onclick='() => SortBy("createdAt")'>Placed@(Mark("createdAt"))</button></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (OrderDto order in result.Items)
+                    {
+                        <tr @key="order.Id" class="clickable-row" tabindex="0" @onclick="() => Open(order)"
+                            @onkeydown='args => { if (args.Key == "Enter") Open(order); }'>
+                            <td>
+                                <span class="cell-strong">@order.Number</span>
+                                <span class="cell-sub">@string.Join(", ", order.Items.Select(item => item.Description))</span>
+                            </td>
+                            @if (admin)
+                            {
+                                <td>
+                                    <span class="cell-strong">@order.CustomerName</span>
+                                    <span class="cell-sub">@order.CustomerEmail</span>
+                                </td>
+                            }
+                            <td><span class="badge @OrderStatusText.Tone(order.Status)">@OrderStatusText.Label(order.Status)</span></td>
+                            <td><span class="cell-strong">@Money.Format(order.TotalAmount)</span></td>
+                            <td>@order.Items.Sum(item => item.Quantity)</td>
+                            <td>@Time.Format(order.CreatedAtUtc)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="page" PageSize="pageSize" Total="total" ItemLabel="order" OnPageChange="GoToPage" />
+    }
+</section>
+
+@code {
+    private static readonly (string Label, OrderStatus? Value)[] StatusFilters =
+    [
+        ("All", null), ("Pending", OrderStatus.Pending), ("Approved", OrderStatus.Approved),
+        ("Rejected", OrderStatus.Rejected), ("Cancelled", OrderStatus.Cancelled)
+    ];
+
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    [SupplyParameterFromQuery] public int? PageSize { get; set; }
+    [SupplyParameterFromQuery] public string? Sort { get; set; }
+    [SupplyParameterFromQuery] public string? Order { get; set; }
+    [SupplyParameterFromQuery] public string? Search { get; set; }
+    [SupplyParameterFromQuery] public int? Status { get; set; }
+
+    private bool admin;
+    private bool customer;
+    private int page;
+    private int pageSize;
+    private string sort = "";
+    private string order = "";
+    private string search = "";
+    private OrderStatus? status;
+    private string searchText = "";
+    private string? appliedSearch;
+    private PagedResult<OrderDto>? result;
+    private int total;
+    private bool loading;
+    private string? loadError;
+    private CancellationTokenSource? debounce;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ClaimsPrincipal user = (await AuthenticationState).User;
+        admin = user.IsInRole("Admin");
+        customer = user.IsInRole("Customer");
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        page = Math.Max(1, Page ?? 1);
+        pageSize = Math.Max(1, PageSize ?? 20);
+        sort = Sort ?? "createdAt";
+        order = Order == "asc" ? "asc" : "desc";
+        search = Search ?? "";
+        status = Status is >= 1 and <= 4 ? (OrderStatus)Status : null;
+        if (appliedSearch != search) searchText = appliedSearch = search;
+        return ReloadAsync();
+    }
+
+    protected override async Task ReloadAsync()
+    {
+        loading = true;
+        try
+        {
+            result = await Api.GetAsync<PagedResult<OrderDto>>("/api/v1/orders?" + ApiClient.Query(
+                ("page", page), ("pageSize", pageSize), ("sort", sort), ("direction", order),
+                ("search", search), ("status", status is null ? null : (int)status)));
+            total = result.TotalCount ?? 0;
+            loadError = null;
+        }
+        catch (ApiException exception)
+        {
+            loadError = exception.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SearchChangedAsync()
+    {
+        debounce?.Cancel();
+        debounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, debounce.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        if (searchText != search) Navigation.SetQuery("search", searchText, replace: true);
+    }
+
+    // Numbers and dates start newest or largest first.
+    private void SortBy(string column) =>
+        Navigation.SetSort(column, sort == column && order == "desc" ? "asc" : "desc", resetPage: false);
+
+    private string Mark(string column) => QueryNavigation.SortMark(column, sort, order);
+
+    private void GoToPage(int target) => Navigation.SetQuery("page", target);
+
+    private void Open(OrderDto target) => Navigation.NavigateTo($"orders/{target.Id}");
+}

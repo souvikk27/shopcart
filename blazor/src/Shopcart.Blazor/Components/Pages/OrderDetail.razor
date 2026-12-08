@@ -1,0 +1,248 @@
+@page "/orders/{Id:guid}"
+@attribute [Authorize]
+@inherits LivePage
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject ClientTime Time
+@inject IJSRuntime JS
+
+<PageTitle>@(order?.Number ?? "Order") · Shopcart</PageTitle>
+
+@if (loadError is not null)
+{
+    <div class="card on-canvas table-state">
+        <strong>Order could not be loaded.</strong>
+        <p class="card-note">@loadError</p>
+        <a href="orders">Back to orders</a>
+    </div>
+}
+else if (order is null)
+{
+    <div class="card on-canvas table-state">Loading order…</div>
+}
+else
+{
+    bool owner = order.CustomerId == userId;
+    bool pending = order.Status == OrderStatus.Pending;
+    bool canDecide = admin && pending;
+    bool canEditOrCancel = owner && pending;
+    bool canDelete = (owner || admin) && order.Status != OrderStatus.Approved;
+
+    <section>
+        <div class="crumbs"><a href="orders">@(admin ? "Orders" : "My orders")</a> / <span>@order.Number</span></div>
+        <div class="page-head">
+            <div>
+                <h1>@order.Number <span class="badge @OrderStatusText.Tone(order.Status)">@OrderStatusText.Label(order.Status)</span></h1>
+                <p class="page-sub">Placed @Time.Format(order.CreatedAtUtc)@(admin ? $" by {order.CustomerName}" : "")</p>
+            </div>
+            <div class="form-actions">
+                @if (canDecide)
+                {
+                    <button class="btn btn-primary btn-sm" disabled="@busy" @onclick='() => ConfirmThenAsync($"Approve {order.Number}?", "approve")'>
+                        <Icon Name="check" Size="15" /> Approve
+                    </button>
+                    <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => rejecting = true">
+                        <Icon Name="x" Size="15" /> Reject
+                    </button>
+                }
+                @if (canEditOrCancel)
+                {
+                    <a class="btn btn-primary btn-sm" href="orders/@order.Id/edit"><Icon Name="pencil" Size="15" /> Edit</a>
+                    <button class="btn btn-secondary btn-sm" disabled="@busy"
+                            @onclick='() => ConfirmThenAsync("Cancel this order? Its items go back into stock.", "cancel")'>
+                        Cancel order
+                    </button>
+                }
+                @if (canDelete)
+                {
+                    <button class="btn btn-secondary btn-sm" disabled="@busy"
+                            @onclick='() => ConfirmThenAsync(pending ? "Delete this pending order? It is cancelled and its stock released." : "Delete this order from the list?", "delete")'>
+                        <Icon Name="trash-2" Size="15" /> Delete
+                    </button>
+                }
+            </div>
+        </div>
+
+        @if (Placed && pending)
+        {
+            <div class="card on-canvas form-alert success-alert">
+                <strong>Order placed.</strong> Your stock is reserved while an admin reviews it.
+            </div>
+        }
+        @if (actionError is not null)
+        {
+            <div class="card on-canvas form-alert" role="alert">
+                <strong>@(actionError.IsConflict ? "The order changed. " : "Action failed. ")</strong>
+                @actionError.Message
+                @if (actionError.IsConflict)
+                {
+                    <text> The latest version is shown below.</text>
+                }
+            </div>
+        }
+
+        <div class="detail-grid">
+            <div class="card on-canvas">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>Qty</th>
+                            <th>Unit price</th>
+                            <th>Line total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (OrderItemDto item in order.Items)
+                        {
+                            <tr @key="item.ProductId">
+                                <td>
+                                    <span class="cell-strong">@item.Description</span>
+                                    <span class="cell-sub">@item.Sku</span>
+                                </td>
+                                <td>@item.Quantity</td>
+                                <td>@Money.Format(item.UnitPrice)</td>
+                                <td>@Money.Format(item.LineTotal)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="3"><strong>Total</strong></td>
+                            <td><strong>@Money.Format(order.TotalAmount)</strong></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <div class="card on-canvas">
+                <div class="meta-grid">
+                    <div>
+                        <div class="k">Customer</div>
+                        <div class="v">@order.CustomerName</div>
+                    </div>
+                    <div>
+                        <div class="k">Email</div>
+                        <div class="v">@(order.CustomerEmail ?? "—")</div>
+                    </div>
+                    <div>
+                        <div class="k">@(order.Status == OrderStatus.Cancelled ? "Cancelled" : "Decided")</div>
+                        <div class="v">@Time.Format(order.DecidedAtUtc)</div>
+                    </div>
+                    <div>
+                        <div class="k">Decided by</div>
+                        <div class="v">@(order.DecidedByName ?? "—")</div>
+                    </div>
+                    @if (!string.IsNullOrEmpty(order.RejectionReason))
+                    {
+                        <div class="span-2">
+                            <div class="k">Rejection reason</div>
+                            <div class="v">@order.RejectionReason</div>
+                        </div>
+                    }
+                    @if (!string.IsNullOrEmpty(order.Notes))
+                    {
+                        <div class="span-2">
+                            <div class="k">Notes</div>
+                            <div class="v">@order.Notes</div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        @if (rejecting)
+        {
+            <Modal Title="@($"Reject {order.Number}")" OnClose="() => rejecting = false">
+                <form class="order-form" @onsubmit="RejectAsync">
+                    <label class="form-field">
+                        Reason (shown to the customer)
+                        <textarea class="text-input" rows="3" maxlength="500" required autofocus
+                                  @bind="reason" @bind:event="oninput"></textarea>
+                    </label>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-secondary" @onclick="() => rejecting = false">Back</button>
+                        <button class="btn btn-primary" type="submit" disabled="@(busy || string.IsNullOrWhiteSpace(reason))">
+                            @(busy ? "Rejecting…" : "Reject order")
+                        </button>
+                    </div>
+                </form>
+            </Modal>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] public bool Placed { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private OrderDto? order;
+    private string? loadError;
+    private ApiException? actionError;
+    private bool admin;
+    private Guid userId;
+    private bool busy;
+    private bool rejecting;
+    private string reason = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        ClaimsPrincipal user = (await AuthenticationState).User;
+        admin = user.IsInRole("Admin");
+        userId = Guid.TryParse(user.FindFirst("sub")?.Value, out Guid id) ? id : Guid.Empty;
+    }
+
+    protected override Task OnParametersSetAsync() => ReloadAsync();
+
+    protected override async Task ReloadAsync()
+    {
+        try
+        {
+            order = await Api.GetAsync<OrderDto>($"/api/v1/orders/{Id}");
+            loadError = null;
+        }
+        catch (ApiException exception)
+        {
+            loadError = exception.Message;
+        }
+    }
+
+    private async Task ConfirmThenAsync(string message, string action)
+    {
+        if (await JS.InvokeAsync<bool>("confirm", message)) await RunAsync(action);
+    }
+
+    private Task RejectAsync() => string.IsNullOrWhiteSpace(reason) ? Task.CompletedTask : RunAsync("reject");
+
+    private async Task RunAsync(string action)
+    {
+        if (order is null) return;
+        busy = true;
+        actionError = null;
+        string path = $"/api/v1/orders/{Id}";
+        try
+        {
+            if (action == "delete")
+            {
+                await Api.SendAsync(HttpMethod.Delete, path, ifMatch: order.ETag);
+                Navigation.NavigateTo("orders");
+                return;
+            }
+
+            object? body = action == "reject" ? new { reason = reason.Trim() } : null;
+            order = await Api.SendAsync<OrderDto>(HttpMethod.Post, $"{path}/{action}", body, order.ETag);
+            rejecting = false;
+            reason = "";
+        }
+        catch (ApiException exception)
+        {
+            actionError = exception;
+            // Someone else changed the order: show their version so the user decides with current data.
+            if (exception.IsConflict) await ReloadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

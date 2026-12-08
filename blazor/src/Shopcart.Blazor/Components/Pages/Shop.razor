@@ -1,0 +1,196 @@
+@page "/shop"
+@attribute [Authorize(Roles = "Customer")]
+@inherits LivePage
+@inject ApiClient Api
+@inject CartState Cart
+@inject NavigationManager Navigation
+
+<PageTitle>Shop · Shopcart</PageTitle>
+
+<section>
+    <div class="crumbs">Workspace / <span>Shop</span></div>
+    <div class="page-head">
+        <div>
+            <h1>Shop</h1>
+            <p class="page-sub">Pick products, then place an order. Admins approve orders before they ship.</p>
+        </div>
+    </div>
+    <div class="shop-layout">
+        <div>
+            <div class="toolbar">
+                <label class="search-control">
+                    <Icon Name="search" />
+                    <input class="text-input" @bind="search" @bind:event="oninput" @bind:after="SearchChangedAsync"
+                           placeholder="Search products..." aria-label="Search products" />
+                </label>
+            </div>
+            @if (loadError is not null)
+            {
+                <div class="card on-canvas table-state">
+                    <strong>Products could not be loaded.</strong>
+                    <p class="card-note">@loadError</p>
+                </div>
+            }
+            else if (products is null)
+            {
+                <div class="card on-canvas table-state">Loading products…</div>
+            }
+            else if (products.Items.Count == 0)
+            {
+                <div class="card on-canvas table-state">No products match your search.</div>
+            }
+            else
+            {
+                <div class="product-grid">
+                    @foreach (ProductDto product in products.Items)
+                    {
+                        bool soldOut = product.StockQuantity == 0;
+                        bool atLimit = Cart.QuantityOf(product.Id) >= product.StockQuantity;
+                        <article class="product-card" @key="product.Id">
+                            <div class="product-card-head">
+                                <span class="cell-sub">@product.Sku</span>
+                                <span class="badge @(soldOut ? "coral" : product.StockQuantity <= 5 ? "peach" : "mint")">
+                                    @(soldOut ? "Sold out" : $"{product.StockQuantity} in stock")
+                                </span>
+                            </div>
+                            <h3>@product.Name</h3>
+                            <p class="card-note">@product.Description</p>
+                            <div class="product-card-foot">
+                                <strong>@Money.Format(product.Price)</strong>
+                                <button class="btn btn-primary btn-sm" disabled="@(soldOut || atLimit)" @onclick="() => Cart.Add(product)">
+                                    <Icon Name="plus" Size="15" /> @(atLimit && !soldOut ? "Max in cart" : "Add")
+                                </button>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </div>
+
+        <aside class="card on-canvas cart-panel" aria-label="Cart">
+            <div class="card-title">
+                <Icon Name="shopping-cart" Size="18" /> Cart@(Cart.Count > 0 ? $" · {Cart.Count}" : "")
+            </div>
+            @if (Cart.Lines.Count == 0)
+            {
+                <p class="card-note">Your cart is empty.</p>
+            }
+            else
+            {
+                <ul class="cart-lines">
+                    @foreach (CartLine line in Cart.Lines)
+                    {
+                        <li @key="line.ProductId">
+                            <div>
+                                <span class="cell-strong">@line.Name</span>
+                                <span class="cell-sub">@Money.Format(line.Price) · @line.Available available</span>
+                            </div>
+                            <div class="qty-stepper">
+                                <button aria-label="Fewer @line.Name" @onclick="() => Cart.SetQuantity(line.ProductId, line.Quantity - 1)">
+                                    <Icon Name="minus" Size="14" />
+                                </button>
+                                <span aria-live="polite">@line.Quantity</span>
+                                <button aria-label="More @line.Name" disabled="@(line.Quantity >= line.Available)"
+                                        @onclick="() => Cart.SetQuantity(line.ProductId, line.Quantity + 1)">
+                                    <Icon Name="plus" Size="14" />
+                                </button>
+                                <button aria-label="Remove @line.Name" @onclick="() => Cart.Remove(line.ProductId)">
+                                    <Icon Name="trash-2" Size="14" />
+                                </button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+                <label class="form-field">
+                    Notes (optional)
+                    <textarea class="text-input" rows="2" maxlength="500" @bind="notes" @bind:event="oninput"></textarea>
+                </label>
+                <div class="cart-total">
+                    <span>Total</span>
+                    <strong>@Money.Format(Cart.Total)</strong>
+                </div>
+                @if (checkoutError is not null)
+                {
+                    <div class="error-banner" role="alert">
+                        @checkoutError.Message
+                        @if (checkoutError.ErrorCode == "insufficient_stock")
+                        {
+                            <text> Stock was refreshed; adjust your cart and try again.</text>
+                        }
+                    </div>
+                }
+                <button class="btn btn-primary" disabled="@placing" @onclick="PlaceOrderAsync">
+                    @(placing ? "Placing order…" : "Place order")
+                </button>
+            }
+        </aside>
+    </div>
+</section>
+
+@code {
+    private PagedResult<ProductDto>? products;
+    private string? loadError;
+    private string search = "";
+    private string notes = "";
+    private bool placing;
+    private ApiException? checkoutError;
+    private CancellationTokenSource? debounce;
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    protected override async Task ReloadAsync()
+    {
+        try
+        {
+            products = await Api.GetAsync<PagedResult<ProductDto>>("/api/v1/products?" + ApiClient.Query(
+                ("page", 1), ("pageSize", 100), ("sort", "name"), ("direction", "asc"), ("search", search.Trim())));
+            loadError = null;
+        }
+        catch (ApiException exception)
+        {
+            loadError = exception.Message;
+        }
+    }
+
+    private async Task SearchChangedAsync()
+    {
+        debounce?.Cancel();
+        debounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, debounce.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        await ReloadAsync();
+    }
+
+    private async Task PlaceOrderAsync()
+    {
+        placing = true;
+        checkoutError = null;
+        try
+        {
+            OrderRequest request = new(
+                Cart.Lines.Select(line => new OrderLine(line.ProductId, line.Quantity)).ToList(),
+                string.IsNullOrWhiteSpace(notes) ? null : notes.Trim());
+            OrderDto order = await Api.SendAsync<OrderDto>(HttpMethod.Post, "/api/v1/orders", request, idempotencyKey: Cart.IdempotencyKey);
+            Cart.Clear();
+            notes = "";
+            Navigation.NavigateTo($"orders/{order.Id}?placed=true");
+        }
+        catch (ApiException exception)
+        {
+            checkoutError = exception;
+            // Someone else may have bought the stock first: refresh what is actually available.
+            if (exception.ErrorCode is "insufficient_stock" or "product_unavailable") await ReloadAsync();
+        }
+        finally
+        {
+            placing = false;
+        }
+    }
+}

@@ -1,0 +1,115 @@
+@model OrdersPage
+@{
+    var list = Model.List;
+    ViewData["Title"] = Model.IsAdmin ? "Orders" : "My orders";
+    ViewData["Live"] = true;
+    (string Label, OrderStatus? Value)[] tabs =
+        [("All", null), ("Pending", OrderStatus.Pending), ("Approved", OrderStatus.Approved), ("Rejected", OrderStatus.Rejected), ("Cancelled", OrderStatus.Cancelled)];
+    IHtmlContent Sort(string column, string label) => SortLinks.Header(Context.Request, column, label, list.Sort, list.Order, "desc");
+}
+<section>
+    <div class="crumbs">Workspace / <span>@(Model.IsAdmin ? "All orders" : "My orders")</span></div>
+    <div class="page-header">
+        <div>
+            <h1>@(Model.IsAdmin ? "Orders" : "My orders")</h1>
+            <p class="page-lead">
+                @(Model.IsAdmin
+                    ? "Review every customer's orders and approve or reject pending ones."
+                    : "Track your orders. Pending orders can still be edited or cancelled.")
+            </p>
+        </div>
+        @if (Model.IsCustomer)
+        {
+            <a class="button button-primary button-small" href="/shop">@Icons.Svg("plus") New order</a>
+        }
+    </div>
+    <nav class="tabs" aria-label="Filter by status">
+        @foreach (var tab in tabs)
+        {
+            <a class="tab @(Model.Status == tab.Value ? "is-current" : "")" aria-current="@(Model.Status == tab.Value ? "page" : null)"
+               href="@Context.Request.With(("status", tab.Value is null ? null : (int)tab.Value))">@tab.Label</a>
+        }
+    </nav>
+    <form class="toolbar" method="get" data-filter>
+        <input type="hidden" name="status" value="@((int?)Model.Status)" />
+        <input type="hidden" name="sort" value="@Context.Request.Query["sort"]" />
+        <input type="hidden" name="order" value="@Context.Request.Query["order"]" />
+        <label class="search">
+            @Icons.Svg("search")
+            <input class="input" type="search" name="search" value="@list.Search" aria-label="Search orders"
+                   placeholder="@(Model.IsAdmin ? "Search number, customer, SKU..." : "Search number or product...")" />
+        </label>
+        <partial name="_PageSize" model="list.PageSize" />
+        <a class="button button-secondary button-small" href="@Context.Request.With(("page", list.Page))">@Icons.Svg("refresh-cw", 15) Refresh</a>
+    </form>
+    @if (!list.Loaded)
+    {
+        <div class="panel empty-state">
+            <strong>Orders could not be loaded.</strong>
+            <p class="note">@list.Error</p>
+            <a class="button button-secondary button-small" href="@Context.Request.With(("page", list.Page))">Try again</a>
+        </div>
+    }
+    else if (list.Total == 0)
+    {
+        <div class="panel empty-state">
+            <strong>No orders found.</strong>
+            <p class="note">
+                @if (Model.IsCustomer && list.Search == "" && Model.Status is null)
+                {
+                    <text>You have not placed an order yet. <a class="link" href="/shop">Go to the shop</a>.</text>
+                }
+                else
+                {
+                    <text>Try a different search or status filter.</text>
+                }
+            </p>
+        </div>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>@Sort("number", "Order")</th>
+                        @if (Model.IsAdmin)
+                        {
+                            <th>@Sort("customer", "Customer")</th>
+                        }
+                        <th>@Sort("status", "Status")</th>
+                        <th>@Sort("total", "Total")</th>
+                        <th>Items</th>
+                        <th>@Sort("createdAt", "Placed")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (OrderDto order in list.Items)
+                    {
+                        <tr class="row-link">
+                            <td>
+                                <a class="strong stretched" href="/orders/@order.Id">@order.Number</a>
+                                <span class="sub">@string.Join(", ", order.Items.Select(item => item.Description))</span>
+                            </td>
+                            @if (Model.IsAdmin)
+                            {
+                                <td>
+                                    <span class="strong">@order.CustomerName</span>
+                                    <span class="sub">@order.CustomerEmail</span>
+                                </td>
+                            }
+                            <td><span class="tag @Tone(order.Status)">@OrderStatusText.Label(order.Status)</span></td>
+                            <td><span class="strong">@Money.Format(order.TotalAmount)</span></td>
+                            <td>@order.Items.Sum(item => item.Quantity)</td>
+                            <td>@Time.Format(order.CreatedAtUtc)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_Pager" model='new PagerModel(list.Page, list.PageSize, list.Total, "order")' />
+    }
+</section>
+@functions {
+    private static string Tone(OrderStatus status) => OrderStatusText.Tone(status) is { Length: > 0 } tone ? "tag-" + tone : "";
+}

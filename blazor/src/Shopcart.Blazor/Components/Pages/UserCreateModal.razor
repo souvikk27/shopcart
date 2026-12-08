@@ -1,0 +1,94 @@
+@using System.ComponentModel.DataAnnotations
+@inject ApiClient Api
+
+<Modal Title="New user" OnClose="OnClose">
+    <EditForm class="order-form" Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        @if (error is not null)
+        {
+            <div class="error-banner">@error</div>
+        }
+        <div class="form-row">
+            <label class="form-field">
+                User name
+                <InputText class="text-input" autocomplete="off" @bind-Value="form.UserName" />
+                <FieldError For="() => form.UserName" />
+            </label>
+            <label class="form-field">
+                Role
+                <InputSelect class="text-input" @bind-Value="form.Role">
+                    <option value="Customer">Customer</option>
+                    <option value="Admin">Admin</option>
+                </InputSelect>
+            </label>
+        </div>
+        <label class="form-field">
+            Email
+            <InputText class="text-input" type="email" @bind-Value="form.Email" />
+            <FieldError For="() => form.Email" />
+        </label>
+        <label class="form-field">
+            Initial password
+            <InputText class="text-input" type="password" autocomplete="new-password" @bind-Value="form.Password" />
+            <FieldError For="() => form.Password" />
+        </label>
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" @onclick="OnClose">Cancel</button>
+            <button class="btn btn-primary" type="submit" disabled="@saving">@(saving ? "Creating…" : "Create user")</button>
+        </div>
+    </EditForm>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private readonly CreateForm form = new();
+    private string? error;
+    private bool saving;
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        error = null;
+        try
+        {
+            await Api.SendAsync<UserDto>(HttpMethod.Post, "/api/v1/users", new CreateUserRequest(form.UserName, form.Email, form.Password, form.Role));
+            await OnSaved.InvokeAsync();
+            await OnClose.InvokeAsync();
+        }
+        catch (ApiException exception)
+        {
+            error = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    /// <summary>Mirrors the API's CreateUserRequestValidator and Identity password rules.</summary>
+    private sealed class CreateForm : IValidatableObject
+    {
+        private string userName = "";
+
+        [Required(ErrorMessage = "User name is required"), MaxLength(64, ErrorMessage = "At most 64 characters"),
+         RegularExpression("^[A-Za-z0-9._-]+$", ErrorMessage = "Letters, digits, '.', '_' and '-' only")]
+        public string UserName { get => userName; set => userName = value?.Trim() ?? ""; }
+
+        [Required(ErrorMessage = "Enter a valid email"), EmailAddress(ErrorMessage = "Enter a valid email")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "At least 8 characters"), MinLength(8, ErrorMessage = "At least 8 characters")]
+        public string Password { get; set; } = "";
+
+        public string Role { get; set; } = "Customer";
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (!Password.Any(char.IsDigit)) yield return new ValidationResult("Include a digit", [nameof(Password)]);
+            if (!Password.Any(char.IsUpper)) yield return new ValidationResult("Include an uppercase letter", [nameof(Password)]);
+            if (!Password.Any(char.IsLower)) yield return new ValidationResult("Include a lowercase letter", [nameof(Password)]);
+        }
+    }
+}

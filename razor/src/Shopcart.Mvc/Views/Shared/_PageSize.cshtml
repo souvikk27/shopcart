@@ -1,0 +1,7 @@
+@model int
+<select class="input input-narrow" name="pageSize" aria-label="Page size">
+    @foreach (int size in new[] { 10, 20, 50 })
+    {
+        <option value="@size" selected="@(size == Model)">@size / page</option>
+    }
+</select>

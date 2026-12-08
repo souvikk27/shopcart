@@ -1,0 +1,78 @@
+@page "/login"
+@layout AuthLayout
+@attribute [ExcludeFromInteractiveRouting]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject SessionStore Sessions
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · Shopcart</PageTitle>
+
+<main class="auth-page">
+    <EditForm class="auth-card auth-form" Model="Input" FormName="login" OnValidSubmit="SignInAsync">
+        <DataAnnotationsValidator />
+        <div class="brand">
+            <span class="brand-mark">S</span>
+            <span>Shopcart</span>
+        </div>
+        <h1>Sign in</h1>
+        <p class="page-sub">Access the order operations workspace.</p>
+        @if (error is not null)
+        {
+            <div class="error-banner">@error</div>
+        }
+        <label class="field">
+            <span>Username</span>
+            <InputText class="text-input" @bind-Value="Input!.UserName" autocomplete="username" />
+            <FieldError For="() => Input!.UserName" />
+        </label>
+        <label class="field">
+            <span>Password</span>
+            <InputText class="text-input" type="password" @bind-Value="Input!.Password" autocomplete="current-password" />
+            <FieldError For="() => Input!.Password" />
+        </label>
+        <button class="btn btn-primary auth-submit" type="submit">Sign in</button>
+        <p class="auth-footnote">Need an account? <a href="register">Register</a></p>
+        <p class="auth-demo">
+            Development users: customer <strong>demo</strong> / <strong>Demo1234</strong>,
+            customer <strong>jane</strong> / <strong>Jane1234</strong>, admin
+            <strong>admin</strong> / <strong>Admin1234</strong>
+        </p>
+    </EditForm>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private LoginForm? Input { get; set; }
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        // A visit to /login with a live session goes straight back into the app.
+        if (HttpMethods.IsGet(HttpContext.Request.Method) && HttpContext.User.Identity?.IsAuthenticated == true) Navigation.NavigateTo("/");
+    }
+
+    private async Task SignInAsync()
+    {
+        try
+        {
+            ClaimsPrincipal principal = await Sessions.SignInAsync("/api/v1/auth/login", new { Input!.UserName, Input!.Password });
+            await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, new AuthenticationProperties { IsPersistent = true });
+        }
+        catch (ApiException exception)
+        {
+            error = exception.Message;
+            return;
+        }
+
+        Navigation.NavigateTo("/", forceLoad: true);
+    }
+
+    private sealed class LoginForm
+    {
+        [Required(ErrorMessage = "Username is required")] public string UserName { get; set; } = "";
+        [Required(ErrorMessage = "Password is required")] public string Password { get; set; } = "";
+    }
+}

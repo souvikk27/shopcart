@@ -1,0 +1,118 @@
+@model DashboardDto?
+@{
+    ViewData["Title"] = "Dashboard";
+    ViewData["Live"] = true;
+}
+@if (Model is null)
+{
+    <div class="panel empty-state">@ViewData["Error"]</div>
+    return;
+}
+@{
+    int Count(OrderStatus status) => Model.Orders.FirstOrDefault(row => row.Status == status)?.Count ?? 0;
+}
+<section>
+    <div class="crumbs">Admin / <span>Dashboard</span></div>
+    <div class="page-header">
+        <div>
+            <h1>Dashboard</h1>
+            <p class="page-lead">Orders awaiting a decision, revenue and stock at a glance.</p>
+        </div>
+        <a class="button button-primary button-small" href="/orders?status=1">Review pending orders</a>
+    </div>
+    <div class="stats">
+        <a class="stat stat-peach" href="/orders?status=1">
+            <div class="stat-label">Pending approval</div>
+            <div class="stat-value">@Count(OrderStatus.Pending)</div>
+            <div class="stat-meta">Stock is reserved for these</div>
+        </a>
+        <div class="stat stat-mint">
+            <div class="stat-label">Approved revenue</div>
+            <div class="stat-value">@Money.Format(Model.ApprovedRevenue)</div>
+            <div class="stat-meta">@Count(OrderStatus.Approved) approved orders</div>
+        </div>
+        <div class="stat stat-cream">
+            <div class="stat-label">Customers</div>
+            <div class="stat-value">@Model.Customers</div>
+            <div class="stat-meta">@Count(OrderStatus.Rejected) rejected · @Count(OrderStatus.Cancelled) cancelled orders</div>
+        </div>
+        <div class="stat stat-yellow">
+            <div class="stat-label">Products for sale</div>
+            <div class="stat-value">@Model.ActiveProducts</div>
+            <div class="stat-meta">@Model.LowStock.Count low on stock</div>
+        </div>
+    </div>
+    <div class="grid-3">
+        <div class="panel">
+            <div class="panel-title">Top products</div>
+            @if (Model.TopProducts.Count == 0)
+            {
+                <p class="note">No approved orders yet.</p>
+            }
+            else
+            {
+                <table class="table table-compact">
+                    <thead><tr><th>Product</th><th>Units</th><th>Revenue</th></tr></thead>
+                    <tbody>
+                        @foreach (TopProduct row in Model.TopProducts)
+                        {
+                            <tr>
+                                <td><span class="strong">@row.Name</span><span class="sub">@row.Sku</span></td>
+                                <td>@row.UnitsSold</td>
+                                <td>@Money.Format(row.Revenue)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+        <div class="panel">
+            <div class="panel-title">Top customers</div>
+            @if (Model.TopCustomers.Count == 0)
+            {
+                <p class="note">No approved orders yet.</p>
+            }
+            else
+            {
+                <table class="table table-compact">
+                    <thead><tr><th>Customer</th><th>Orders</th><th>Spent</th></tr></thead>
+                    <tbody>
+                        @foreach (TopCustomer row in Model.TopCustomers)
+                        {
+                            <tr>
+                                <td><span class="strong">@row.UserName</span></td>
+                                <td>@row.ApprovedOrders</td>
+                                <td>@Money.Format(row.TotalSpent)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+        <div class="panel">
+            <div class="panel-title">Low stock</div>
+            @if (Model.LowStock.Count == 0)
+            {
+                <p class="note">Every active product has more than 5 units.</p>
+            }
+            else
+            {
+                <table class="table table-compact">
+                    <thead><tr><th>Product</th><th>Available</th></tr></thead>
+                    <tbody>
+                        @foreach (LowStockProduct row in Model.LowStock)
+                        {
+                            <tr>
+                                <td><span class="strong">@row.Name</span><span class="sub">@row.Sku</span></td>
+                                <td>
+                                    <span class="@(row.StockQuantity == 0 ? "danger" : "warn")">@(row.StockQuantity == 0 ? "Sold out" : row.StockQuantity)</span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            <a class="note link" href="/products">Manage products →</a>
+        </div>
+    </div>
+</section>

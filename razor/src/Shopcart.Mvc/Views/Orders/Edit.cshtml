@@ -1,0 +1,103 @@
+@model OrderEditPage
+@{
+    ViewData["Title"] = "Edit order";
+}
+@if (Model.Order is null)
+{
+    <div class="panel empty-state">
+        <strong>Order could not be loaded.</strong>
+        <p class="note">@Model.LoadError</p>
+        <a class="link" href="/orders">Back to orders</a>
+    </div>
+    return;
+}
+@{
+    OrderDto order = Model.Order;
+    bool editable = order.CustomerId.ToString() == Context.User.FindFirst("sub")?.Value && order.Status == OrderStatus.Pending;
+    var options = Model.Options().ToList();
+}
+@if (!editable)
+{
+    <div class="panel empty-state">
+        <strong>This order can no longer be edited.</strong>
+        <p class="note">Only the customer's own pending orders can be changed.</p>
+        <a class="link" href="/orders/@order.Id">Back to the order</a>
+    </div>
+    return;
+}
+<section>
+    <div class="crumbs"><a href="/orders">My orders</a> / <a href="/orders/@order.Id">@order.Number</a> / <span>Edit</span></div>
+    <div class="page-header">
+        <div>
+            <h1>Edit @order.Number</h1>
+            <p class="page-lead">Stock is re-checked when you save. Prices of existing lines stay as when you ordered.</p>
+        </div>
+    </div>
+    <form class="panel stack" method="post" action="/orders/@order.Id/edit">
+        @Html.AntiForgeryToken()
+        @* Pressing Enter in a field saves, rather than triggering the first button in the form (Add item). *@
+        <button class="visually-hidden" name="command" value="save" tabindex="-1" aria-hidden="true"></button>
+        @* The version the customer started editing; a change in between becomes a conflict. *@
+        <input type="hidden" name="eTag" value="@(ViewData["ETag"] as string ?? order.ETag)" />
+        @if (Model.SaveError is not null)
+        {
+            <div class="notice" role="alert">
+                @if (Model.SaveError.ErrorCode == "concurrency_conflict")
+                {
+                    <strong>This order was changed elsewhere (or decided by an admin).</strong>
+                    <p>Your edits were not saved.</p>
+                    <button class="button button-secondary button-small" name="command" value="latest">Load latest</button>
+                }
+                else
+                {
+                    @Model.SaveError.Message
+                }
+            </div>
+        }
+        <div class="lines">
+            <div class="lines-head">
+                <strong>Items</strong>
+                <button class="button button-secondary button-small" name="command" value="add">Add item</button>
+            </div>
+            @for (int index = 0; index < Model.Lines.Count; index++)
+            {
+                EditLine line = Model.Lines[index];
+                Guid? productId = Guid.TryParse(line.ProductId, out Guid parsed) ? parsed : null;
+                int available = productId is Guid chosen ? Model.AvailableFor(chosen) : 0;
+                <div class="line">
+                    <select class="input" name="lines[@index].ProductId" aria-label="Product for line @(index + 1)">
+                        <option value="">Choose a product…</option>
+                        @foreach (var option in options)
+                        {
+                            <option value="@option.Id" selected="@(option.Id == productId)">@option.Label</option>
+                        }
+                    </select>
+                    <input class="input" type="number" min="1" max="@(available > 0 ? available : null)" name="lines[@index].Quantity"
+                           value="@line.Quantity" aria-label="Quantity for line @(index + 1)" />
+                    <span class="sub">@(productId is Guid shown ? $"{available} available · {Money.Format(Model.PriceFor(shown))}" : "")</span>
+                    <button class="button button-secondary button-small" name="command" value="remove:@index" disabled="@(Model.Lines.Count == 1)">Remove</button>
+                    @if (Model.Validate && OrderEditPage.LineError(line) is string lineError)
+                    {
+                        <span class="field-error line-error">@lineError</span>
+                    }
+                </div>
+            }
+            @if (Model.Validate && Model.ItemsError() is string itemsError)
+            {
+                <span class="field-error">@itemsError</span>
+            }
+        </div>
+        <label class="field">
+            <span>Notes</span>
+            <textarea class="input" name="notes" rows="2" maxlength="500">@Model.Notes</textarea>
+        </label>
+        <div class="total">
+            <span>New total</span>
+            <strong>@Money.Format(Model.Total)</strong>
+        </div>
+        <div class="form-actions">
+            <a class="button button-secondary" href="/orders/@order.Id">Cancel</a>
+            <button class="button button-primary" name="command" value="save" data-busy="Saving…">Save changes</button>
+        </div>
+    </form>
+</section>

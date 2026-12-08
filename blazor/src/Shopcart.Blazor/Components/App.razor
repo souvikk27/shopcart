@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#181d26" />
+    <base href="/" />
+    <title>Shopcart — Inventory Admin</title>
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    @* Dates render on the server; this tells it the browser's time zone. *@
+    <script>document.cookie = "tz=" + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone) + ";path=/;samesite=lax;max-age=31536000";</script>
+    <ImportMap />
+    <HeadOutlet @rendermode="PageRenderMode" />
+</head>
+
+<body>
+    <Routes @rendermode="PageRenderMode" TimeZone="@HttpContext.Request.Cookies["tz"]" />
+    <script src="_framework/blazor.web.js"></script>
+</body>
+
+</html>
+
+@code {
+    // Sign-in and registration are static server-rendered forms, because only a normal HTTP request can set the
+    // session cookie. Everything else runs interactively over the circuit, without prerendering, so data loads once.
+    private static readonly IComponentRenderMode Interactive = new InteractiveServerRenderMode(prerender: false);
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private IComponentRenderMode? PageRenderMode => HttpContext.AcceptsInteractiveRouting() ? Interactive : null;
+}

@@ -1,0 +1,123 @@
+@model ShopPage
+@{
+    ViewData["Title"] = "Shop";
+    ViewData["Live"] = true;
+    string here = Context.Request.Path + Context.Request.QueryString;
+}
+<section>
+    <div class="crumbs">Workspace / <span>Shop</span></div>
+    <div class="page-header">
+        <div>
+            <h1>Shop</h1>
+            <p class="page-lead">Pick products, then place an order. Admins approve orders before they ship.</p>
+        </div>
+    </div>
+    <div class="shop">
+        <div>
+            <form class="toolbar" method="get" data-filter>
+                <label class="search">
+                    @Icons.Svg("search")
+                    <input class="input" type="search" name="search" value="@Model.Search" placeholder="Search products..." aria-label="Search products" />
+                </label>
+            </form>
+            @if (Model.LoadError is not null)
+            {
+                <div class="panel empty-state">
+                    <strong>Products could not be loaded.</strong>
+                    <p class="note">@Model.LoadError</p>
+                </div>
+            }
+            else if (Model.Products.Count == 0)
+            {
+                <div class="panel empty-state">No products match your search.</div>
+            }
+            else
+            {
+                <div class="products">
+                    @foreach (ProductDto product in Model.Products)
+                    {
+                        bool soldOut = product.StockQuantity == 0;
+                        bool atLimit = Model.Cart.QuantityOf(product.Id) >= product.StockQuantity;
+                        <article class="product">
+                            <div class="product-top">
+                                <span class="sub">@product.Sku</span>
+                                <span class="tag @(soldOut ? "tag-coral" : product.StockQuantity <= 5 ? "tag-peach" : "tag-mint")">
+                                    @(soldOut ? "Sold out" : $"{product.StockQuantity} in stock")
+                                </span>
+                            </div>
+                            <h3 class="product-name">@product.Name</h3>
+                            <p class="note">@product.Description</p>
+                            <form class="product-bottom" method="post" action="/shop/add">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="productId" value="@product.Id" />
+                                <input type="hidden" name="returnUrl" value="@here" />
+                                <strong>@Money.Format(product.Price)</strong>
+                                <button class="button button-primary button-small" disabled="@(soldOut || atLimit)">
+                                    @Icons.Svg("plus", 15) @(atLimit && !soldOut ? "Max in cart" : "Add")
+                                </button>
+                            </form>
+                        </article>
+                    }
+                </div>
+            }
+        </div>
+
+        <aside class="panel cart" aria-label="Cart">
+            <div class="panel-title">@Icons.Svg("shopping-cart", 18) Cart@(Model.Cart.Count > 0 ? $" · {Model.Cart.Count}" : "")</div>
+            @if (Model.CheckoutError is not null && Model.Cart.Lines.Count == 0)
+            {
+                <div class="alert" role="alert">@Model.CheckoutError</div>
+            }
+            @if (Model.Cart.Lines.Count == 0)
+            {
+                <p class="note">Your cart is empty.</p>
+            }
+            else
+            {
+                <ul class="cart-list">
+                    @foreach (CartLine line in Model.Cart.Lines)
+                    {
+                        <li class="cart-item">
+                            <div>
+                                <span class="strong">@line.Name</span>
+                                <span class="sub">@Money.Format(line.Price) · @line.Available available</span>
+                            </div>
+                            <form class="stepper" method="post" action="/shop/quantity">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="productId" value="@line.ProductId" />
+                                <input type="hidden" name="returnUrl" value="@here" />
+                                <button name="quantity" value="@(line.Quantity - 1)" aria-label="Fewer @line.Name">@Icons.Svg("minus", 14)</button>
+                                <span aria-live="polite">@line.Quantity</span>
+                                <button name="quantity" value="@(line.Quantity + 1)" aria-label="More @line.Name" disabled="@(line.Quantity >= line.Available)">@Icons.Svg("plus", 14)</button>
+                                <button name="quantity" value="0" aria-label="Remove @line.Name">@Icons.Svg("trash-2", 14)</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+                <form class="stack" method="post" action="/shop/checkout">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnUrl" value="@here" />
+                    <label class="field">
+                        <span>Notes (optional)</span>
+                        <textarea class="input" name="notes" rows="2" maxlength="500">@Model.Notes</textarea>
+                    </label>
+                    <div class="total">
+                        <span>Total</span>
+                        <strong>@Money.Format(Model.Cart.Total)</strong>
+                    </div>
+                    @if (Model.CheckoutError is not null)
+                    {
+                        <div class="alert" role="alert">
+                            @Model.CheckoutError
+                            @if (Model.StockRefreshed)
+                            {
+                                <text> Stock was refreshed; adjust your cart and try again.</text>
+                            }
+                        </div>
+                    }
+                    <button class="button button-primary button-wide" data-busy="Placing order…">Place order</button>
+                </form>
+            }
+        </aside>
+    </div>
+</section>

@@ -1,0 +1,18 @@
+@typeparam TValue
+@implements IDisposable
+
+@foreach (string message in EditContext.GetValidationMessages(FieldIdentifier.Create(For)))
+{
+    <small class="field-error">@message</small>
+}
+
+@code {
+    [CascadingParameter] private EditContext EditContext { get; set; } = default!;
+    [Parameter, EditorRequired] public System.Linq.Expressions.Expression<Func<TValue>> For { get; set; } = default!;
+
+    protected override void OnInitialized() => EditContext.OnValidationStateChanged += Rerender;
+
+    private void Rerender(object? sender, ValidationStateChangedEventArgs args) => StateHasChanged();
+
+    public void Dispose() => EditContext.OnValidationStateChanged -= Rerender;
+}

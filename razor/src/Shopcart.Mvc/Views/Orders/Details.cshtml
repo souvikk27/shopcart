@@ -1,0 +1,141 @@
+@model OrderDetailsPage
+@{
+    ViewData["Title"] = Model.Order?.Number ?? "Order";
+    ViewData["Live"] = true;
+}
+@if (Model.Order is null)
+{
+    <div class="panel empty-state">
+        <strong>Order could not be loaded.</strong>
+        <p class="note">@Model.LoadError</p>
+        <a class="link" href="/orders">Back to orders</a>
+    </div>
+    return;
+}
+@{
+    OrderDto order = Model.Order;
+    bool owner = order.CustomerId == Model.UserId;
+    bool pending = order.Status == OrderStatus.Pending;
+    bool canDecide = Model.IsAdmin && pending;
+    bool canEditOrCancel = owner && pending;
+    bool canDelete = (owner || Model.IsAdmin) && order.Status != OrderStatus.Approved;
+    string tone = OrderStatusText.Tone(order.Status) is { Length: > 0 } t ? "tag-" + t : "";
+}
+<section>
+    <div class="crumbs"><a href="/orders">@(Model.IsAdmin ? "Orders" : "My orders")</a> / <span>@order.Number</span></div>
+    <div class="page-header">
+        <div>
+            <h1>@order.Number <span class="tag @tone">@OrderStatusText.Label(order.Status)</span></h1>
+            <p class="page-lead">Placed @Time.Format(order.CreatedAtUtc)@(Model.IsAdmin ? $" by {order.CustomerName}" : "")</p>
+        </div>
+        <div class="actions">
+            @if (canDecide)
+            {
+                <form method="post" action="/orders/@order.Id/approve" data-confirm="Approve @order.Number?">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="eTag" value="@order.ETag" />
+                    <button class="button button-primary button-small">@Icons.Svg("check", 15) Approve</button>
+                </form>
+                <a class="button button-secondary button-small" href="/orders/@order.Id?reject=true">@Icons.Svg("x", 15) Reject</a>
+            }
+            @if (canEditOrCancel)
+            {
+                <a class="button button-primary button-small" href="/orders/@order.Id/edit">@Icons.Svg("pencil", 15) Edit</a>
+                <form method="post" action="/orders/@order.Id/cancel" data-confirm="Cancel this order? Its items go back into stock.">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="eTag" value="@order.ETag" />
+                    <button class="button button-secondary button-small">Cancel order</button>
+                </form>
+            }
+            @if (canDelete)
+            {
+                <form method="post" action="/orders/@order.Id/delete"
+                      data-confirm="@(pending ? "Delete this pending order? It is cancelled and its stock released." : "Delete this order from the list?")">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="eTag" value="@order.ETag" />
+                    <button class="button button-secondary button-small">@Icons.Svg("trash-2", 15) Delete</button>
+                </form>
+            }
+        </div>
+    </div>
+
+    @if (Model.Placed && pending)
+    {
+        <div class="notice notice-success"><strong>Order placed.</strong> Your stock is reserved while an admin reviews it.</div>
+    }
+    @if (Model.ActionError is not null)
+    {
+        <div class="notice" role="alert">
+            <strong>@(Model.Conflict ? "The order changed. " : "Action failed. ")</strong>
+            @Model.ActionError
+            @if (Model.Conflict)
+            {
+                <text> The latest version is shown below.</text>
+            }
+        </div>
+    }
+
+    <div class="detail">
+        <div class="panel">
+            <table class="table">
+                <thead>
+                    <tr><th>Product</th><th>Qty</th><th>Unit price</th><th>Line total</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (OrderItemDto item in order.Items)
+                    {
+                        <tr>
+                            <td><span class="strong">@item.Description</span><span class="sub">@item.Sku</span></td>
+                            <td>@item.Quantity</td>
+                            <td>@Money.Format(item.UnitPrice)</td>
+                            <td>@Money.Format(item.LineTotal)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr><td colspan="3"><strong>Total</strong></td><td><strong>@Money.Format(order.TotalAmount)</strong></td></tr>
+                </tfoot>
+            </table>
+        </div>
+        <div class="panel">
+            <dl class="facts">
+                <div><dt>Customer</dt><dd>@order.CustomerName</dd></div>
+                <div><dt>Email</dt><dd>@(order.CustomerEmail ?? "—")</dd></div>
+                <div><dt>@(order.Status == OrderStatus.Cancelled ? "Cancelled" : "Decided")</dt><dd>@Time.Format(order.DecidedAtUtc)</dd></div>
+                <div><dt>Decided by</dt><dd>@(order.DecidedByName ?? "—")</dd></div>
+                @if (!string.IsNullOrEmpty(order.RejectionReason))
+                {
+                    <div class="wide"><dt>Rejection reason</dt><dd>@order.RejectionReason</dd></div>
+                }
+                @if (!string.IsNullOrEmpty(order.Notes))
+                {
+                    <div class="wide"><dt>Notes</dt><dd>@order.Notes</dd></div>
+                }
+            </dl>
+        </div>
+    </div>
+
+    @if (Model.Rejecting && canDecide)
+    {
+        <div class="overlay" data-close-url="/orders/@order.Id">
+            <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="reject-title">
+                <div class="dialog-head">
+                    <h3 id="reject-title">Reject @order.Number</h3>
+                    <a class="icon-button" href="/orders/@order.Id" aria-label="Close">@Icons.Svg("x", 18)</a>
+                </div>
+                <form class="stack" method="post" action="/orders/@order.Id/reject">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="eTag" value="@order.ETag" />
+                    <label class="field">
+                        <span>Reason (shown to the customer)</span>
+                        <textarea class="input" name="reason" rows="3" maxlength="500" required autofocus></textarea>
+                    </label>
+                    <div class="form-actions">
+                        <a class="button button-secondary" href="/orders/@order.Id">Back</a>
+                        <button class="button button-primary" data-busy="Rejecting…">Reject order</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+</section>

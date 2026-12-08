@@ -1,0 +1,142 @@
+@using System.ComponentModel.DataAnnotations
+@inject ApiClient Api
+
+<Modal Title="@(Product is null ? "New product" : $"Edit {Product.Name}")" OnClose="OnClose">
+    <EditForm class="order-form" Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        @if (error is not null)
+        {
+            <div class="error-banner" role="alert">
+                @if (error.ErrorCode == "concurrency_conflict")
+                {
+                    <text>Stock or details changed since you opened this (an order may have been placed). </text>
+                    <button type="button" class="link-button" @onclick="UseLatest">Use the latest stock and keep my other edits</button>
+                }
+                else
+                {
+                    @error.Message
+                }
+            </div>
+        }
+        <div class="form-row">
+            <label class="form-field">
+                SKU
+                <InputText class="text-input" @bind-Value="form.Sku" />
+                <FieldError For="() => form.Sku" />
+            </label>
+            <label class="form-field">
+                Name
+                <InputText class="text-input" @bind-Value="form.Name" />
+                <FieldError For="() => form.Name" />
+            </label>
+        </div>
+        <label class="form-field">
+            Description
+            <InputTextArea class="text-input" rows="2" @bind-Value="form.Description" />
+            <FieldError For="() => form.Description" />
+        </label>
+        <div class="form-row">
+            <label class="form-field">
+                Price
+                <InputNumber class="text-input" step="0.01" min="0" @bind-Value="form.Price" ParsingErrorMessage="Enter a price" />
+                <FieldError For="() => form.Price" />
+            </label>
+            <label class="form-field">
+                Available stock
+                <InputNumber class="text-input" min="0" @bind-Value="form.StockQuantity" ParsingErrorMessage="Enter a stock level" />
+                <FieldError For="() => form.StockQuantity" />
+            </label>
+        </div>
+        <label class="checkbox-field">
+            <InputCheckbox @bind-Value="form.IsActive" /> For sale (customers can see and order it)
+        </label>
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" @onclick="OnClose">Cancel</button>
+            <button class="btn btn-primary" type="submit" disabled="@saving">
+                @(saving ? "Saving…" : Product is null ? "Create product" : "Save changes")
+            </button>
+        </div>
+    </EditForm>
+</Modal>
+
+@code {
+    [Parameter] public ProductDto? Product { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private ProductForm form = new();
+    private ProductDto? current;
+    private ApiException? error;
+    private bool saving;
+
+    protected override void OnInitialized()
+    {
+        current = Product;
+        if (Product is not null)
+        {
+            form = new ProductForm
+            {
+                Sku = Product.Sku, Name = Product.Name, Description = Product.Description,
+                Price = Product.Price, StockQuantity = Product.StockQuantity, IsActive = Product.IsActive
+            };
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        error = null;
+        try
+        {
+            ProductRequest request = new(form.Sku, form.Name, form.Description, form.Price!.Value, form.StockQuantity!.Value, form.IsActive);
+            if (current is null) await Api.SendAsync<ProductDto>(HttpMethod.Post, "/api/v1/products", request);
+            else await Api.SendAsync<ProductDto>(HttpMethod.Put, $"/api/v1/products/{current.Id}", request, current.ETag);
+            await OnSaved.InvokeAsync();
+            await OnClose.InvokeAsync();
+        }
+        catch (ApiException exception)
+        {
+            error = exception;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private void UseLatest()
+    {
+        if (error?.ServerValues<ProductDto>() is ProductDto latest)
+        {
+            current = latest;
+            form.StockQuantity = latest.StockQuantity;
+        }
+
+        error = null;
+    }
+
+    /// <summary>Mirrors the API's ProductRequestValidator.</summary>
+    private sealed class ProductForm
+    {
+        private string sku = "";
+        private string name = "";
+
+        [Required(ErrorMessage = "SKU is required"), MaxLength(80, ErrorMessage = "At most 80 characters"),
+         RegularExpression("^[A-Za-z0-9_-]+$", ErrorMessage = "Letters, digits, '-' and '_' only")]
+        public string Sku { get => sku; set => sku = value?.Trim() ?? ""; }
+
+        [Required(ErrorMessage = "Name is required"), MaxLength(200, ErrorMessage = "At most 200 characters")]
+        public string Name { get => name; set => name = value?.Trim() ?? ""; }
+
+        [MaxLength(1000, ErrorMessage = "At most 1000 characters")]
+        public string Description { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter a price"), Range(typeof(decimal), "0", "1000000", ErrorMessage = "Between 0 and 1,000,000")]
+        public decimal? Price { get; set; } = 0;
+
+        [Required(ErrorMessage = "Enter a stock level"), Range(0, 1_000_000, ErrorMessage = "Between 0 and 1,000,000")]
+        public int? StockQuantity { get; set; } = 0;
+
+        public bool IsActive { get; set; } = true;
+    }
+}

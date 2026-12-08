@@ -1,0 +1,104 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject CartState Cart
+@inject LiveUpdates Live
+@inject SessionStore Sessions
+@inject NavigationManager Navigation
+
+<header class="top-nav">
+    <div class="brand">
+        <span class="brand-mark">S</span>
+        <span>Shopcart</span>
+    </div>
+    <div class="nav-actions">
+        <span class="health-dot">
+            <span></span>
+            @(Live.Status switch { "connected" => "Live connected", "connecting" => "Live connecting", _ => "Live offline" })
+        </span>
+        <div class="user-badge" title="@displayName">
+            <span class="avatar" aria-hidden="true">@initials</span>
+            <span class="user-meta">
+                <span class="user-name">@displayName</span>
+                <span class="user-role">@(user.IsInRole("Admin") ? "Admin" : "Customer")</span>
+            </span>
+        </div>
+    </div>
+</header>
+<div class="shell">
+    <aside class="sidebar">
+        @if (user.IsInRole("Admin"))
+        {
+            <div class="rail-label">ADMIN</div>
+            <NavLink class="rail-item" href="dashboard"><Icon Name="layout-dashboard" Size="18" /> Dashboard</NavLink>
+            <NavLink class="rail-item" href="orders"><Icon Name="list-ordered" Size="18" /> Orders</NavLink>
+            <NavLink class="rail-item" href="products"><Icon Name="package" Size="18" /> Products</NavLink>
+            <NavLink class="rail-item" href="users"><Icon Name="users" Size="18" /> Users</NavLink>
+        }
+        @if (user.IsInRole("Customer"))
+        {
+            <div class="rail-label">SHOPPING</div>
+            <NavLink class="rail-item" href="shop">
+                <Icon Name="shopping-bag" Size="18" /> Shop
+                @if (Cart.Count > 0)
+                {
+                    <span class="rail-count">@Cart.Count</span>
+                }
+            </NavLink>
+            <NavLink class="rail-item" href="orders"><Icon Name="list-ordered" Size="18" /> My orders</NavLink>
+        }
+        <button class="rail-item rail-logout" @onclick="SignOutAsync">
+            <Icon Name="log-out" Size="18" /> Sign out
+        </button>
+    </aside>
+    <main class="main">
+        <ErrorBoundary>
+            <ChildContent>@Body</ChildContent>
+            <ErrorContent>
+                <div class="auth-card">
+                    <h1>Something went wrong</h1>
+                    <p class="card-note">Reload this page to try again.</p>
+                    <button class="btn btn-primary" @onclick="() => Navigation.Refresh(forceReload: true)">Reload</button>
+                </div>
+            </ErrorContent>
+        </ErrorBoundary>
+    </main>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private ClaimsPrincipal user = new();
+    private string displayName = "User";
+    private string initials = "U";
+
+    protected override async Task OnInitializedAsync()
+    {
+        user = (await AuthenticationState).User;
+        displayName = user.Identity?.Name is { Length: > 0 } name ? name : "User";
+        initials = string.Concat(displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(part => part[0])) is { Length: > 0 } letters
+            ? letters[..Math.Min(2, letters.Length)].ToUpperInvariant()
+            : "U";
+        Cart.Changed += Rerender;
+        Live.StatusChanged += Rerender;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await Live.StartAsync();
+    }
+
+    private async Task SignOutAsync()
+    {
+        await Sessions.SignOutAsync(SessionStore.SessionId(user));
+        // The reload finds the session gone, drops the cookie and shows the sign-in page.
+        Navigation.NavigateTo("/login", forceLoad: true);
+    }
+
+    private void Rerender() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Cart.Changed -= Rerender;
+        Live.StatusChanged -= Rerender;
+    }
+}

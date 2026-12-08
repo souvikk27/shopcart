@@ -1,0 +1,45 @@
+@model PagerModel
+@{
+    int totalPages = Paging.TotalPages(Model.Total, Model.PageSize);
+    int from = Model.Total == 0 ? 0 : (Model.Page - 1) * Model.PageSize + 1;
+    int to = Math.Min(Model.Page * Model.PageSize, Model.Total);
+}
+<nav class="pager" aria-label="Pagination">
+    <span class="pager-info">@from–@to of @Model.Total @Model.ItemLabel@(Model.Total == 1 ? "" : "s")</span>
+    @if (totalPages > 1)
+    {
+        <div class="pager-pages">
+            @if (Model.Page > 1)
+            {
+                <a class="page-button" aria-label="Previous page" href="@Context.Request.With(("page", Model.Page - 1))">@Icons.Svg("chevron-left")</a>
+            }
+            else
+            {
+                <span class="page-button is-disabled" aria-hidden="true">@Icons.Svg("chevron-left")</span>
+            }
+            @foreach (int item in Paging.PageItems(Model.Page, totalPages))
+            {
+                if (item == Paging.Ellipsis)
+                {
+                    <span class="page-gap" aria-hidden="true">…</span>
+                }
+                else if (item == Model.Page)
+                {
+                    <span class="page-button is-current" aria-current="page">@item</span>
+                }
+                else
+                {
+                    <a class="page-button" aria-label="Page @item" href="@Context.Request.With(("page", item))">@item</a>
+                }
+            }
+            @if (Model.Page < totalPages)
+            {
+                <a class="page-button" aria-label="Next page" href="@Context.Request.With(("page", Model.Page + 1))">@Icons.Svg("chevron-right")</a>
+            }
+            else
+            {
+                <span class="page-button is-disabled" aria-hidden="true">@Icons.Svg("chevron-right")</span>
+            }
+        </div>
+    }
+</nav>

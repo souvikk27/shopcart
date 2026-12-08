@@ -1,0 +1,51 @@
+<nav class="pager" aria-label="Pagination">
+    <span class="pager-info">@from–@to of @Total @ItemLabel@(Total == 1 ? "" : "s")</span>
+    @if (totalPages > 1)
+    {
+        <div class="pager-btns">
+            <button aria-label="Previous page" disabled="@(Page <= 1)" @onclick="() => OnPageChange.InvokeAsync(Page - 1)">
+                <Icon Name="chevron-left" />
+            </button>
+            @foreach (int item in Paging.PageItems(Page, totalPages))
+            {
+                if (item == Paging.Ellipsis)
+                {
+                    <span class="pager-ellipsis" aria-hidden="true">…</span>
+                }
+                else if (item == Page)
+                {
+                    <button class="is-active" aria-label="Page @item" aria-current="page">@item</button>
+                }
+                else
+                {
+                    <button aria-label="Page @item" @onclick="() => OnPageChange.InvokeAsync(item)">@item</button>
+                }
+            }
+            <button aria-label="Next page" disabled="@(Page >= totalPages)" @onclick="() => OnPageChange.InvokeAsync(Page + 1)">
+                <Icon Name="chevron-right" />
+            </button>
+        </div>
+    }
+</nav>
+
+@code {
+    [Parameter] public int Page { get; set; }
+    [Parameter] public int PageSize { get; set; }
+    [Parameter] public int Total { get; set; }
+    /// <summary>Singular noun for the summary, e.g. "order".</summary>
+    [Parameter] public string ItemLabel { get; set; } = "item";
+    [Parameter] public EventCallback<int> OnPageChange { get; set; }
+
+    private int totalPages;
+    private int from;
+    private int to;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        totalPages = Paging.TotalPages(Total, PageSize);
+        from = Total == 0 ? 0 : (Page - 1) * PageSize + 1;
+        to = Math.Min(Page * PageSize, Total);
+        // A URL like ?page=9 can outlive its data (filters changed, rows deleted): snap back to the last real page.
+        if (totalPages > 0 && Page > totalPages) await OnPageChange.InvokeAsync(totalPages);
+    }
+}

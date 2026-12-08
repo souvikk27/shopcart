@@ -1,0 +1,31 @@
+@model LoginForm
+@{
+    Layout = "_AuthLayout";
+    ViewData["Title"] = "Sign in";
+}
+<form class="auth-box" method="post">
+    @Html.AntiForgeryToken()
+    <div class="brand"><span class="brand-mark">S</span> Shopcart</div>
+    <h1>Sign in</h1>
+    <p class="page-lead">Access the order operations workspace.</p>
+    @if (ViewData["Error"] is string error)
+    {
+        <div class="alert">@error</div>
+    }
+    <label class="field">
+        <span>Username</span>
+        <input class="input" asp-for="UserName" autocomplete="username" />
+        <span class="field-error" asp-validation-for="UserName"></span>
+    </label>
+    <label class="field">
+        <span>Password</span>
+        <input class="input" asp-for="Password" type="password" autocomplete="current-password" />
+        <span class="field-error" asp-validation-for="Password"></span>
+    </label>
+    <button class="button button-primary button-wide">Sign in</button>
+    <p class="auth-foot">Need an account? <a href="/register">Register</a></p>
+    <p class="auth-demo">
+        Development users: customer <strong>demo</strong> / <strong>Demo1234</strong>,
+        customer <strong>jane</strong> / <strong>Jane1234</strong>, admin <strong>admin</strong> / <strong>Admin1234</strong>
+    </p>
+</form>

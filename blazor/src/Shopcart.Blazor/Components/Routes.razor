@@ -1,0 +1,21 @@
+@inject ClientTime ClientTime
+
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
+            <NotAuthorized>
+                @* Signed out: sign in. Signed in with the wrong role: back to the role's home page. *@
+                <Redirect To="@(context.User.Identity?.IsAuthenticated == true ? "/" : "/login")" />
+            </NotAuthorized>
+            <Authorizing>
+                <div class="page-loading">Restoring your session…</div>
+            </Authorizing>
+        </AuthorizeRouteView>
+    </Found>
+</Router>
+
+@code {
+    [Parameter] public string? TimeZone { get; set; }
+
+    protected override void OnInitialized() => ClientTime.Use(TimeZone);
+}

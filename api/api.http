@@ -1,0 +1,45 @@
+@baseUrl = http://localhost:5000
+@token = paste-access-token-here
+@orderId = 00000000-0000-0000-0000-000000000000
+@etag = "paste-version-here"
+
+### Login
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "userName": "demo",
+  "password": "demo"
+}
+
+### List orders
+GET {{baseUrl}}/api/v1/orders?page=1&pageSize=20&sort=createdAt&direction=desc
+Accept: application/json
+
+### Create order; Idempotency-Key makes retries safe
+POST {{baseUrl}}/api/v1/orders
+Authorization: Bearer {{token}}
+Idempotency-Key: demo-order-001
+Content-Type: application/json
+
+{
+  "items": [{ "sku": "SKU-100", "description": "Keyboard", "quantity": 1, "unitPrice": 49.99 }]
+}
+
+### Conditional GET
+GET {{baseUrl}}/api/v1/orders/{{orderId}}
+If-None-Match: {{etag}}
+
+### Update with optimistic concurrency
+PUT {{baseUrl}}/api/v1/orders/{{orderId}}
+Authorization: Bearer {{token}}
+If-Match: {{etag}}
+Content-Type: application/json
+
+{
+  "status": "Submitted",
+  "items": [{ "sku": "SKU-100", "description": "Keyboard", "quantity": 1, "unitPrice": 49.99 }]
+}
+
+### Health
+GET {{baseUrl}}/health/live
